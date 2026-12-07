@@ -2,6 +2,11 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.77.2
+- Behoben: Kessel heizte nach dem Wiedereinschalten minutenlang mit 90 °C und voller Leistung – HeatPilot hielt das für eine Warmwasser-Ladung, jetzt senkt er sofort
+- Behoben: Ventilgeführte Räume (z. B. Flur mit Shelly) – Ventil stand bei kaltem Kessel weit offen und beim Heizen fast zu; jetzt öffnet es, wenn Wärme kommt
+- Behoben: Warnungen „Sensor nicht gesetzt: HTTP 400“, wenn ein Thermostat keine Temperatur meldet
+
 ## 0.77.1
 - Diagnose: neues Diagnose-Paket als ZIP – alles in einzelnen Dateien, passt in jeden Chat (wird nur gezielt gelesen)
 - Diagnose: neuer Kurzbericht (kleine Textdatei, höchstens 80 kB) zum Hochladen in einen Chat – Fehler, Kessel, Protokolle, Log und Verlauf

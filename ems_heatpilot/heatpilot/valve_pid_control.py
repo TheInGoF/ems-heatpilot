@@ -9,7 +9,8 @@ Für Räume mit Führung „ventilgeführt“ (``room_lead``, z. B. Shelly BLU T
    Shelly bei kleinen Schritten nie erfüllt)? Nach ``MAX_FAILS`` Fehlschlägen in Folge
    pausiert der Raum ``FAIL_HOLD_S`` (Meldung), dann geht es von selbst weiter.
 3. **PID-Schritt** (``valve_pid.step``): Wunsch-Soll und Phase kommen aus der Regelschleife (``controlloop``), die
-   Raumtemperatur aus dem Raum (Zusatzsensor bzw. Thermostat), der Vorlauf vom Kessel. Der Öffnungs-Deckel kommt vom
+   Raumtemperatur aus dem Raum (Zusatzsensor bzw. Thermostat), der Vorlauf aus HeatPilots Vorlauf-Ziel (seit 0.77.2,
+   sonst gemessen – ``_heat_flow``). Der Öffnungs-Deckel kommt vom
    automatischen Abgleich (``balance_auto``), seit 0.70 mit der gelernten Wirkungsgrenze (``valve_range``, stündlich).
    Ohne Raumtemperatur stellt HeatPilot nach ``valve_pid.BLIND_S`` einmal
    den sicheren Wert ``FALLBACK_PCT`` (kein Frost, kein Überheizen) und wartet.
@@ -85,7 +86,7 @@ class ValvePidControl:
         loop = self.eng.control_loop
         paused = loop is not None and loop.paused()
         managing = self.eng.cfg.is_managing()
-        flow, t_out = num(self.eng._boiler("flow_temp")), self.eng.outdoor_now()
+        flow, t_out = self._heat_flow(), self.eng.outdoor_now()
         obs = []
         for room in rooms:
             st = rst.setdefault(room.climate, {})
@@ -97,6 +98,16 @@ class ValvePidControl:
             valve_range.update(bal, self.eng.notifier, rooms, self.eng.store, ts)
         self.view = {"ts": ts, "rooms": {r.climate: dict(rst.get(r.climate) or {}) for r in rooms}}
         self._save()
+
+    def _heat_flow(self) -> float | None:
+        """Vorlauf für die Vorsteuerung: HeatPilots Vorlauf-Ziel (Weg B, auch „Beobachten“) – mit diesem Vorlauf kommt
+        die Wärme am Ventil an. Ohne Ziel der gemessene. Bis 0.77.1 immer der gemessene: Beim ruhenden Kessel (knapp
+        über dem Raum) stand das Ventil weit offen, beim Heizen fast zu (I-023)."""
+        bc = self.eng.boiler_control
+        t = (bc.view or {}).get("target") if bc is not None else None
+        if t is not None and t.heating and t.flow:
+            return float(t.flow)
+        return num(self.eng._boiler("flow_temp"))
 
     def _step_room(self, room, st: dict, ts: int, loop, paused: bool, managing: bool, flow, t_out,
                    obs: list) -> None:

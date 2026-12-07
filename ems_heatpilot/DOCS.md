@@ -1415,7 +1415,9 @@ als Hinweis da; hält es 15 min an, kommt eine Meldung.
   Kessel sein Lade-Soll schon zeigt, bevor „lädt“ gemeldet wird (mindestens 5 K über dem eigenen Vorlauf-Soll, während
   der Speicher unter seinem Soll ist), und noch 3 min nach der Meldung – ein Kessel ohne Regler setzt sein Soll für die
   Ladung selbst (z. B. 75 °C). Das ist dann weder ein Fehlschlag noch ein Anlass für das Schutz-Schreiben noch ein
-  fremder Schreiber. Erneuert wird nur das eigene Soll, nie ein Lade-Soll, das noch steht.
+  fremder Schreiber. Erneuert wird nur das eigene Soll, nie ein Lade-Soll, das noch steht. Seit 0.77.2 gilt das
+  ohne „lädt“-Meldung höchstens 90 s, und nie, wenn das Soll die eigene Heiztemperatur des Kessels ist (z. B. 90 °C
+  nach „Heizen abschalten“ aus) – dann senkt der Schutz sofort.
 - **Kein Ziel rechenbar** (z. B. Außentemperatur fehlt, noch kein Raummodell): HeatPilot schreibt nichts, der Kessel
   bleibt auf dem letzten Wert; hält das 15 min an, kommt eine Meldung („kein Vorlauf-Soll rechenbar“). Ist das Ziel
   wieder rechenbar, geht es normal weiter. Einen Rückfall-Vorlauf gibt es seit 0.59 nicht mehr.
@@ -1771,9 +1773,11 @@ HeatPilot die Öffnung direkt stellen, statt ein Soll zu schreiben – Einstellu
 **Führung „Ventil“** plus **Ventilstellung** (number, 0–100 %). Das Wunsch-Soll je Raum (Komfort, Nacht, Abwesenheit,
 Vorheizen) kommt weiter aus der Steuerung; neu ist nur das Stellglied:
 
-- **PID mit Vorsteuerung aus dem Raummodell:** Die Vorsteuerung ist die Öffnung, die das Soll beim aktuellen Vorlauf
+- **PID mit Vorsteuerung aus dem Raummodell:** Die Vorsteuerung ist die Öffnung, die das Soll beim Vorlauf
   dauerhaft hält (seit 0.53 mit der Form des Raummodells – bei Öffnung^0,5 kleinere Öffnungen als linear); der
-  PI-Teil korrigiert den Rest. Die **Verstärkung lernt je Raum**: Pendelt der Raum (4
+  PI-Teil korrigiert den Rest. Seit 0.77.2 rechnet sie mit HeatPilots Vorlauf-Ziel (Kessel über HeatPilot, auch
+  Beobachten), sonst mit dem gemessenen Vorlauf; läuft die Summe an den Anschlag, hält der I-Anteil, statt
+  zurückgerechnet zu werden. Vorher stand das Ventil bei ruhendem Kessel weit offen und beim Heizen fast zu. Die **Verstärkung lernt je Raum**: Pendelt der Raum (4
   Vorzeichenwechsel über ±0,15 K in 2 h), sinkt sie um 20 %; bleibt er trotz Luft nach oben 90 min mehr als 0,3 K
   unter Soll, steigt sie um 15 % (0,3–3,0). **Über dem Soll zu** (seit 0.74): ab 0,2 K über dem Soll schließt das
   Ventil, auch wenn die Vorsteuerung noch Öffnung will; der I-Anteil wird dabei nur kleiner – vorher blieb es dort

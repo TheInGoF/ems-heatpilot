@@ -88,7 +88,8 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
         c = (loop.rooms if loop else {}).get(r.climate) or {}
         b, v = boosts.get(r.climate), vps.get(r.climate) or {}
         temp = reading[1] if reading else a.get("current_temperature")
-        out.append((names[r.climate], temp, {
+        # 0.77.2: ohne Temperatur „unknown“ – einen leeren Zustand lehnt HA ab (HTTP 400, Arbeitszimmer 1259× bis 05.12.)
+        out.append((names[r.climate], "unknown" if temp is None else temp, {
             "friendly_name": f"HeatPilot {r.name}", "icon": "mdi:thermostat", "unit_of_measurement": "°C",
             "device_class": "temperature", "room": r.name, "order": i, "climate": r.climate, "mode": st.get("state"),
             "action": a.get("hvac_action"), "target": a.get("temperature"),

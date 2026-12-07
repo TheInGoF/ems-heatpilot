@@ -68,6 +68,7 @@ ROLES = {"flow": "sel_flow_temp", "heating": "heating_activated"}
 _same = same  # wie bisher hier zu holen
 DHW_AFTER_S = 180  # 0.49.3: so lange nach „lädt“ gehört das Kessel-Soll noch der Warmwasser-Ladung
 DHW_JUMP_K = 5     # 0.49.3: so weit über dem eigenen Vorlauf-Soll gilt ein Kessel-Soll als Lade-Soll
+DHW_PRE_S = 90     # 0.77.2: so lange gilt ein Lade-Soll, solange der Kessel „lädt nicht“ meldet (sonst kommt die Meldung mit)
 SPECIAL_HOLD_MAX_S = 4 * 3600  # 0.56.5: nach einer Sonderladung höchstens so lange warten
 SAY_AGAIN_S = 3600  # 0.76: dieselbe Zeile (Vorlauf-Soll erneuert, übernommen) höchstens so oft im INFO-Log
 
@@ -158,13 +159,14 @@ class BoilerControl(BoilerStatus, BoilerWatch):
         # 0.68: auch, wenn der Messpunkt die Ladung erkennt (Meldung fehlt oder kommt später als „Heizbetrieb an“)
         if flag(self.eng._boiler("dhw_active")) == 1 or special or getattr(self.eng, "dhw_now", False):
             self.state["dhw_ts"] = int(now)
+            self.state.pop("dhw_pre_ts", None)  # 0.77.2: die Frist für ein Lade-Soll ohne Meldung beginnt danach neu
             if special:
                 self.state["special_ts"] = int(now)
             return True
         if self._special_hold(now):
             return True
         last = self.state.get("dhw_ts")
-        return (last is not None and 0 <= now - last < DHW_AFTER_S) or self._dhw_setpoint()
+        return (last is not None and 0 <= now - last < DHW_AFTER_S) or self._dhw_setpoint(now)
 
     def _special_hold(self, now: float) -> bool:
         """Nach einer Sonderladung warten, bis das Vorlauf-Soll des Kessels wieder niedrig ist (unter dem eigenen bzw.
@@ -181,19 +183,29 @@ class BoilerControl(BoilerStatus, BoilerWatch):
             return False
         return True
 
-    def _dhw_setpoint(self) -> bool:
+    def _dhw_setpoint(self, now: float) -> bool:
         """Zeigt der Kessel sein eigenes Lade-Soll? Mindestens ``DHW_JUMP_K`` über dem zuletzt geschriebenen Vorlauf (noch
         nichts geschrieben: über dem höchsten Vorlauf), während der Speicher unter seinem Soll ist; ohne Speicherwerte
         erst über dem höchsten Vorlauf, den HeatPilot nie schreibt. Ohne Regler am Bus setzt nur der Kessel selbst das
-        Soll so hoch – für die Ladung."""
+        Soll so hoch – für die Ladung.
+
+        Seit 0.77.2 (I-021) nicht, wenn der Kessel „lädt nicht“ meldet und das Soll seine eigene Heiztemperatur ist
+        (``heatingtemp``, z. B. 90 °C, sobald „Heizen abschalten“ aus ist und noch niemand ein Soll geschrieben hat):
+        das ist sein Heiz-Soll ohne Vorgabe. Und mit dieser Meldung höchstens ``DHW_PRE_S`` lang – eine echte Ladung
+        meldet der Kessel gleich mit. Sonst heizt er minutenlang mit voller Leistung, ohne dass der Schutz greift."""
         flow, top = self.current("flow"), self.eng.cfg.max_flow_temp + br.CHECK_TOL_K
         last = (self._ch("flow").get("last") or {}).get("value")
         if flow is None or flow < (top if last is None else last + DHW_JUMP_K):
+            self.state.pop("dhw_pre_ts", None)
             return False  # das eigene Soll ist nie ein Lade-Soll (auch nicht über einem gesenkten höchsten Vorlauf)
         tank, tank_set = num(self.eng._boiler("dhw_temp")), num(self.eng._boiler("dhw_seltemp"))
-        if tank is not None and tank_set is not None:
-            return tank < tank_set
-        return flow > top
+        if not (tank < tank_set if tank is not None and tank_set is not None else flow > top):
+            return False
+        if flag(self.eng._boiler("dhw_active")) != 0:
+            return True  # keine Meldung vom Kessel: wie bisher
+        own = num((self.eng.ems.get("boiler") or {}).get("heatingtemp"))
+        since = self.state.setdefault("dhw_pre_ts", int(now))
+        return (own is None or abs(flow - own) >= 1) and now - since <= DHW_PRE_S
 
     def bounds(self) -> tuple[float | None, float | None]:
         """(min, max) der Entität des Vorlauf-Solls laut Home Assistant – Grenzen fürs Ziel (``boiler_flow``)."""
