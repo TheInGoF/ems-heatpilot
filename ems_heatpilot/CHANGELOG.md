@@ -2,6 +2,10 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.77.1
+- Diagnose: neues Diagnose-Paket als ZIP – alles in einzelnen Dateien, passt in jeden Chat (wird nur gezielt gelesen)
+- Diagnose: neuer Kurzbericht (kleine Textdatei, höchstens 80 kB) zum Hochladen in einen Chat – Fehler, Kessel, Protokolle, Log und Verlauf
+
 ## 0.77.0
 - Heizsperre: „Heizen ist abgeschaltet“ steht jetzt rot oben auf jeder Seite, mit Ursache, Abhilfe und Knopf „Heizen einschalten“
 - Knopf „Heizen einschalten“ auch in der Kessel-Zeile (Übersicht → Status) und in „Bereit für die Steuerung?“

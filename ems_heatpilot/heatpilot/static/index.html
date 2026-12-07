@@ -876,10 +876,18 @@ ul.rules li { margin: 3px 0; }
     </div>
     <div class="card diag-files" id="diag-files">
       <h2>Dateien</h2>
+      <p>Diagnose-Paket zum Hochladen in einen Chat oder für die Fehlersuche: eine ZIP-Datei mit allem in einzelnen Dateien – vorn <code>00-kurzbericht.txt</code>, dazu Log, Log-Dateien, 30-s-Werte und Tabellen. Eine ZIP wird nur gezielt gelesen, sie sprengt keinen Chat. Nicht anonymisiert (Raumnamen, Anwesenheit), ohne Adressen und Zugangsdaten.</p>
+      <div class="row"><select id="zip-hours" class="sel" onchange="$('zip-btn').href = 'api/diagnostics/zip?hours=' + this.value">
+        <option value="6">6 h</option><option value="12">12 h</option><option value="24">24 h</option><option value="48" selected>48 h</option></select>
+        <a class="btn primary" id="zip-btn" href="api/diagnostics/zip?hours=48" download style="text-decoration:none" onclick="return dlClick(event, this, 'dl-zip')">Diagnose-Paket (ZIP) herunterladen</a></div><div class="dl-msg muted" id="dl-zip"></div>
+      <p>Nur den Kurzbericht als Text (höchstens 80 kB, zum Einfügen): Fehler, Kessel, Protokolle, Log (gleiche Zeilen zusammengefasst) und Verlauf. Mit Raumnamen, ohne Personen.</p>
+      <div class="row"><select id="short-hours" class="sel" onchange="$('short-btn').href = 'api/diagnostics/short?hours=' + this.value">
+        <option value="1">1 h</option><option value="3">3 h</option><option value="6" selected>6 h</option><option value="12">12 h</option><option value="24">24 h</option><option value="48">48 h</option></select>
+        <a class="btn" id="short-btn" href="api/diagnostics/short?hours=6" download style="text-decoration:none" onclick="return dlClick(event, this, 'dl-short')">Kurzbericht herunterladen</a></div><div class="dl-msg muted" id="dl-short"></div>
       <p>Fehlerbericht für ein Issue auf GitHub – anonymisiert: Raum-, Personen- und Ortsnamen und Entitäten ersetzt, ohne GPS. Drin: Langzeit (30 Tage, stündlich, mit dem Gelernten), Kurzzeit (30-s-Werte) und Version, Thermostatstufen, Kesselmodell – ohne Daten je Person.</p>
       <div class="row"><select id="report-hours" class="sel" onchange="$('report-btn').href = 'api/report?hours=' + this.value">
         <option value="12">Kurzzeit 12 h</option><option value="24" selected>Kurzzeit 24 h</option></select>
-        <a class="btn primary" id="report-btn" href="api/report?hours=24" download style="text-decoration:none" onclick="return dlClick(event, this, 'dl-report')">Fehlerbericht herunterladen</a>
+        <a class="btn" id="report-btn" href="api/report?hours=24" download style="text-decoration:none" onclick="return dlClick(event, this, 'dl-report')">Fehlerbericht herunterladen</a>
         <a class="btn" id="issue-btn" href="https://github.com/TheInGoF/ems-heatpilot/issues/new?template=fehler.yml" target="_blank" rel="noopener" style="text-decoration:none" onclick="return issueConfirm()">Fehler auf GitHub melden</a></div><div class="dl-msg muted" id="dl-report"></div>
       <p class="hint" id="report-privacy">Auch anonymisiert zeigt der Bericht – besonders die 30-s-Werte –, wann jemand zu Hause ist und schläft. Erst ansehen, dann hochladen.</p>
       <details class="fold sensitive" id="diag-full"><summary>Volle Daten <span class="msg-warn">– Achtung, sensible Daten</span></summary>

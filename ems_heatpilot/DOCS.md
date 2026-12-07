@@ -222,6 +222,15 @@ Einstellungen in `/data` einmal, holt HeatPilot sie beim Start von dort zurück.
 
 **Live → Diagnose** auf der HeatPilot-Seite:
 
+- **Diagnose-Paket** (seit 0.77.1, Diagnose → Dateien, oben) – eine ZIP-Datei mit allem in einzelnen Dateien:
+  `00-kurzbericht.txt` zuerst, `01-inhalt.txt` sagt, was wo steht; dazu Log, Log-Dateien, 30-s-Werte, Anlagen- und
+  Schreib-Protokoll, Tabellen als CSV und `diagnose.json`. Eine ZIP liest ein Chat nur gezielt – sie sprengt keine
+  Token-Grenze. Adressen und Zugangsdaten sind ersetzt, Raumnamen und Anwesenheit stehen drin.
+- **Kurzbericht** (seit 0.77.1, Diagnose → Dateien, oben) – zum Hochladen in einen Chat: eine Textdatei mit höchstens
+  80 kB für 1–48 h. Drin: Version, Einstellungen (ohne Adressen und Zugangsdaten), rote Fehler, offene Meldungen,
+  Selbsttest, Kessel jetzt, Anlagen- und Schreib-Protokoll, Räume, Log (Warnungen, Fehler, Kessel und Warmwasser,
+  gleiche Meldungen zusammengefasst) und der Verlauf der 30-s-Werte nur bei Änderungen. Ohne Personen, aber mit
+  Raumnamen. Für alles andere bleibt die Diagnose-Datei.
 - **Selbsttest** – laufend: fehlende oder veraltete Sensoren, unmögliche Werte
   (Vorlauf, Raum, Speicher), Gaszähler zählt nicht obwohl der Brenner lief,
   Aufzeichnungslücken, EMS-ESP nicht erreichbar, Programmfehler der letzten 24 h,

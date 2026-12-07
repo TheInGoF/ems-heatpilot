@@ -53,7 +53,7 @@ from . import boiler_entity, boiler_rule, boiler_status, dhw_control, dhw_entity
 from . import room_modes
 from . import boiler_period, boiler_power, disinfect_entity, live_log, report, room_identity, savings_compare
 from . import habits, sensor_gone, web_adopt, web_restore, web_weather
-from . import card_bridge, heat_actions, heat_stop, web_switch
+from . import card_bridge, diag_short, diag_zip, heat_actions, heat_stop, web_switch
 from .emsesp import EmsEsp
 
 log = logging.getLogger(__name__)
@@ -569,6 +569,6 @@ def make_app(app) -> web.Application:
     # 0.44: Thermostatwechsel und „Ventil neu lernen“ (web_switch)
     for method, path, handler in sum((m.routes(app, json_response) for m in  # 0.55.2: + web_weather (Wetter 24 h)
                                       (web_adopt, web_restore, web_switch, live_log, web_weather, card_bridge,
-                                       report, savings_compare, habits, heat_stop)), []):  # 0.59.2: Fehlerbericht, 0.64: Ersparnis
+                                       report, savings_compare, habits, heat_stop, diag_short, diag_zip)), []):  # 0.59.2: Fehlerbericht, 0.64: Ersparnis
         web_app.router.add_route(method, path, handler)
     return web_app
