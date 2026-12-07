@@ -351,7 +351,7 @@ def test_switching_back_writes_nothing_and_hints(tmp_path):
     eng.cfg.dhw_control = "aus"
     step(eng, dc, t + 600, 45)
     assert len(ha.writes()) == 1 and eng.notifier.open_keys("dhw_") == {}  # still geschlossen
-    w = dc.as_dict(t + 700)["warnings"]
+    w = dc.as_dict(t + 700)["hints"]  # 0.77: Hinweis, keine Warnung
     assert w == ["HeatPilot schreibt das Warmwasser-Soll nicht mehr – der Kessel behält 55 °C; die HA-Automation "
                  "ggf. wieder einschalten"]
 

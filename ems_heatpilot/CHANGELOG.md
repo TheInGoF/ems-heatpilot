@@ -2,6 +2,13 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.77.0
+- Heizsperre: „Heizen ist abgeschaltet“ steht jetzt rot oben auf jeder Seite, mit Ursache, Abhilfe und Knopf „Heizen einschalten“
+- Knopf „Heizen einschalten“ auch in der Kessel-Zeile (Übersicht → Status) und in „Bereit für die Steuerung?“
+- Meldung aufs Handy, wenn „Heizen abschalten“ angeht (mit Herkunft) und wenn es wieder aus ist
+- Kessel-Störung, „Kessel heizt nicht“ und Wassermangel stehen ebenfalls rot oben
+- Meldungen: Warnungen orange, Hinweise grau – passend zur Wirkung
+
 ## 0.76.3
 - Live: neue Kachel Gaszähler mit aktuellem Stand und dem Verbrauch seit Mitternacht (m³ und kWh)
 

@@ -61,8 +61,8 @@ class DhwStatus:
         return {"time": w["t"], "value": w["value"]} if w else None
 
     def warnings(self, now_ts: int) -> list[str]:
-        """Hinweise für Heizen, Übersicht und Einstellungen: Fehlschlag, Pause, fremder Schreiber, Zurückschalten –
-        ohne Uhrzeit (die Pause zeigt die Oberfläche mit ``paused_since``, der fremde Schreiber steht als Abstand)."""
+        """Warnungen (orange) für Heizen, Übersicht und Einstellungen: Fehlschlag, Pause, fremder Schreiber – ohne
+        Uhrzeit (die Pause zeigt die Oberfläche mit ``paused_since``, der fremde Schreiber steht als Abstand)."""
         st, mode, out = self.state, self.mode, []
         chk, paused, fails = st.get("last_check"), st.get("paused"), int(st.get("fails", 0))
         if mode == "heatpilot" and paused:
@@ -78,12 +78,16 @@ class DhwStatus:
         if mode == "heatpilot" and last and now_ts - last["ts"] < HINT_S:
             out.append(f"Anderer Schreiber aktiv (zuletzt {_c(last['from'])} → {_c(last['to'])} °C, "
                        f"{_ago(now_ts - last['ts'])}) – {HINT_AUTOMATION}")
-        stop = st.get("stopped")
-        if mode != "heatpilot" and stop and now_ts - stop["ts"] < HINT_S:
-            kept = f"{stop['value']} °C" if stop.get("value") is not None else "das letzte Soll"
-            out.append(f"HeatPilot schreibt das Warmwasser-Soll nicht mehr – der Kessel behält {kept}; die "
-                       "HA-Automation ggf. wieder einschalten")
         return out
+
+    def hints(self, now_ts: int) -> list[str]:
+        """Hinweise (grau, seit 0.77 getrennt von den Warnungen): nach dem Zurückschalten."""
+        stop = self.state.get("stopped")
+        if self.mode == "heatpilot" or not stop or now_ts - stop["ts"] >= HINT_S:
+            return []
+        kept = f"{stop['value']} °C" if stop.get("value") is not None else "das letzte Soll"
+        return [f"HeatPilot schreibt das Warmwasser-Soll nicht mehr – der Kessel behält {kept}; die HA-Automation ggf. "
+                "wieder einschalten"]
 
     def _status(self, nxt: dict | None = None) -> tuple[str, dict[str, str]]:
         """Statuszeile als Vorlage mit Platzhaltern für Uhrzeiten (``{since}``, ``{next}``) und deren ISO-Zeiten – die
@@ -153,7 +157,7 @@ class DhwStatus:
             "writes_24h": len(self._writes(now_ts)),
             "dry_last": None if not st.get("dry") else {**st["dry"], "time": _iso(st["dry"]["ts"])},
             "next_change": nxt, "status_text": _fill(tpl, times), "status": {"text": tpl, "times": times},
-            "warnings": self.warnings(now_ts), "notes": [HINT_AUTOMATION, HINT_FAILSAFE],
+            "warnings": self.warnings(now_ts), "hints": self.hints(now_ts), "notes": [HINT_AUTOMATION, HINT_FAILSAFE],
             "rules": {"min": lo, "max": hi, "step_k": STEP_K, "hold_min": HOLD_S // 60, "check_s": CHECK_S,
                       "check_max_s": CHECK_MAX_S, "tolerance_k": CHECK_TOL_K, "max_fails": MAX_FAILS,
                       "foreign_max": FOREIGN_MAX, "foreign_window_min": FOREIGN_WINDOW_S // 60},

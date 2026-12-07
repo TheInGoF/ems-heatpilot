@@ -47,7 +47,7 @@ NAMES = ("fmt", "esc", "clock", "isoOff", "hhmm", "isoClock", "HP_OFF", "hpOff",
          "dhwBoxHtml", "dhwModeText", "dhwSectionHtml", "dhwConfirm", "dhwReadyHtml", "NOTIFY_KIND", "notifyHtml",
          "notifyState", "notifySync", "ACTION_NAME", "DHW_ACTION", "heatLogRows", "renderHeatLog",
          "PV_NOTE", "PV_WHAT", "PV_C", "PHASE", "WEEKDAYS", "tsOf", "tclock", "wday", "tipKey", "pvWrite", "pvRooms",
-         "pvNote", "pvSummary", "pvTip", "pvTable")
+         "pvNote", "pvSummary", "pvTip", "pvTable", "warnSpans", "hintSpans")
 SECTION = "// ---------------------------------------------------------------- Warmwasser über HeatPilot (Weg W, 0.38)"
 
 
@@ -198,9 +198,10 @@ def test_status_line_per_state(tmp_path, berlin):
     assert plain(r["trocken"]) == "Warmwasser-Soll: Beobachten · würde 50 °C seit 15:03"
     assert '<span class="dot"></span>' in r["trocken"]
     # „Aus“: nur mit Hinweis (nach dem Zurückschalten), sonst keine Zeile
-    assert plain(r["zurueck"]) == ("Warmwasser-Soll: aus – HeatPilot empfiehlt nur ⚠ HeatPilot schreibt das Warmwasser-Soll "
-                                   "nicht mehr – der Kessel behält 55 °C; die HA-Automation ggf. wieder einschalten "
-                                   "Einstellungen → Kessel")
+    # 0.77: ein Hinweis (grau, ohne ⚠ und ohne Link) – nichts davon hält das Heizen auf
+    assert plain(r["zurueck"]) == ("Warmwasser-Soll: aus – HeatPilot empfiehlt nur HeatPilot schreibt das Warmwasser-Soll "
+                                   "nicht mehr – der Kessel behält 55 °C; die HA-Automation ggf. wieder einschalten")
+    assert '<span class="hint-l">' in r["zurueck"]
     assert "<button" not in r["zurueck"] and r["aus"] == "" and r["none"] == ""
     assert r["note"].endswith('<span class="dhw-note">Wieder eingeschaltet</span>')
 
@@ -433,7 +434,7 @@ def test_css_rules_and_theme_tokens():
     # neue Regeln nutzen nur Farben, die es in beiden Themen gibt
     new = css.split("/* Warmwasser über HeatPilot (0.38)")[1].split("/* Entitäten (0.39.1)")[0]  # 0.39.1: test_ui_v391
     assert set(re.findall(r"var\((--[\w-]+)\)", new)) <= {"--warn", "--series-4", "--r-s", "--fs-text", "--fs-small", "--border", "--bg", "--text-primary",
-                                                          "--text-secondary"}
+                                                          "--text-secondary", "--warn-text", "--text-muted"}  # 0.77: Stufen
 
 
 def test_inline_script_is_valid_javascript(tmp_path):

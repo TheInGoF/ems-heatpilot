@@ -45,7 +45,8 @@ NAMES = ("fmt", "esc", "clock", "isoOff", "hhmm", "isoClock", "HP_OFF", "hpOff",
          "boilerConfirm", "boilerReadyHtml", "boilerEntCell", "boilerLogValue",
          "boilerRegWarn", "boilerPeriodRule", "boilerPeriodRef", "boilerPeriodFact",  # 0.48
          "PV_NOTE", "PV_WHAT", "PV_C", "PHASE", "WEEKDAYS", "tsOf", "tclock", "wday", "tipKey", "pvWrite", "pvRooms",
-         "pvNote", "pvSummary", "pvTip", "pvTable", "NOTIFY_KIND", "notifyHtml", "notifyState")
+         "pvNote", "pvSummary", "pvTip", "pvTable", "NOTIFY_KIND", "notifyHtml", "notifyState", "ALERTS", "HEAT_ON_WAIT_MS", "heatOffNow", "heatOnBtn", "warnSpans", "hintSpans",
+         "alertHtml", "renderAlerts")  # 0.77
 # DOM-Ersatz: $() liefert je id ein Objekt; RADIO ist die gewählte Stellung des Schalters, confirm() merkt sich die Frage
 STUBS = """
 const ELS = {};
@@ -328,8 +329,8 @@ def test_blocked_dry_paused_back_and_off(tmp_path):
     # zurückgeschaltet: bei „Aus“ steht die Zeile, solange der Hinweis gilt
     z, zb = r["zurueck"], out["zurueck"][0]
     assert zb["mode"] == "aus" and zb["status_text"] == "Kessel: aus – Regler bzw. Kessel regeln selbst"
-    assert plain(z["line"]) == (f"{zb['status_text']} ⚠ HeatPilot schreibt den Kessel nicht mehr – Regler wieder "
-                                "anschließen bzw. den Kessel selbst stellen Einstellungen → Kessel über HeatPilot")
+    assert plain(z["line"]) == (f"{zb['status_text']} HeatPilot schreibt den Kessel nicht mehr – Regler wieder "
+                                "anschließen bzw. den Kessel selbst stellen")  # 0.77: Hinweis, grau
     assert "zurückgeschaltet " not in plain(z["box"])  # 0.59: nichts zurückgeschrieben
     # aus: keine Zeile, die Box nennt nur den Stand
     a, ab = r["aus"], out["aus"][0]

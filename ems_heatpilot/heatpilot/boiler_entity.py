@@ -47,7 +47,7 @@ NOT_FLOW = eg.other_names(FLOW_ROLE, OTHER_FLOW)
 NOT_HEAT = eg.other_names(HEAT_ROLE, OTHER_SWITCH)
 EMS_FLOW, EMS_HEAT = "selflowtemp", "heatingactivated"   # Kesselsteuerungen von EMS-ESP (stündlich gelesen)
 HEATING_OFF_TEXT = ("„Heizen abschalten“ ist an – EMS-ESP hält die Heizung aus und überschreibt das Vorlauf-Soll; "
-                    "erst in EMS-ESP bzw. Home Assistant ausschalten (HeatPilot schaltet das nicht)")
+                    "oben „Heizen einschalten“ drücken")  # 0.77: Knopf (heat_stop)
 
 
 # ------------------------------------------------------------------ Vorschlag und Wahl

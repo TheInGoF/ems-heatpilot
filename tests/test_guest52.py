@@ -65,7 +65,7 @@ def test_guard_is_off_without_supervisor(tmp_path, monkeypatch):
 
 def test_allowlists_are_minimal():
     assert set(web_guest.ALLOWED_POST) == {"/api/heat/boost", "/api/heat/schedule", "/api/heat/temp",
-                                           "/api/heat/mode"}
+                                           "/api/heat/mode", "/api/heat_stop/release"}  # 0.77: Heizen einschalten
     assert "/api/heat/pause" not in web_guest.ALLOWED_POST and "/api/settings" not in web_guest.ALLOWED_GET
 
 

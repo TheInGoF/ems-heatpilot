@@ -22,10 +22,11 @@ import os
 
 from aiohttp import web
 
-ALLOWED_GET = ("/", "/icon.svg", "/api/heat", "/api/summary")  # summary: die Startzeile der Seite (nur lesen)
+ALLOWED_GET = ("/", "/icon.svg", "/api/heat", "/api/summary", "/api/heat_stop")  # summary: die Startzeile der Seite (nur lesen)
 # Bedienen wie im Reiter „Heizen“: Boost, zurück zum Zeitplan, Soll, Betriebsart – nie die Pause (hält die Steuerung
 # an) und nie Einstellungen, Diagnose oder Export
-ALLOWED_POST = ("/api/heat/boost", "/api/heat/schedule", "/api/heat/temp", "/api/heat/mode")
+ALLOWED_POST = ("/api/heat/boost", "/api/heat/schedule", "/api/heat/temp", "/api/heat/mode",
+                "/api/heat_stop/release")  # 0.77: „Heizen einschalten“ – Bedienen, nicht Einstellen
 DENIED = ("Nur Bedienen: Diese Ansicht ist die Gast-Ansicht (Lovelace). Einstellungen gehen über die "
           "HeatPilot-Seite in Home Assistant")
 

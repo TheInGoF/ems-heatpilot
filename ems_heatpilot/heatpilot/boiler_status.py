@@ -21,6 +21,7 @@ from . import boiler_stall as bs
 from . import entity_guard as eg
 from . import floor_limit, watchdog
 from .boiler_period import ACTIONS as PERIOD_ACTIONS
+from .heat_stop import ACT_RELEASE
 from .boiler_rule import (CHECK_MAX_S, CHECK_S, CHECK_TOL_K, FOREIGN_MAX, FOREIGN_WINDOW_S, HINT_S, MAX_FAILS,
                           _ago, _iso, shown)
 from .values import local, num
@@ -30,7 +31,7 @@ ACT_FLOW, ACT_ON, ACT_OFF = "flow_set", "heating_on", "heating_off"
 ACT_DRY, ACT_FAIL, ACT_FOREIGN, ACT_PAUSE, ACT_RESUME = (
     "boiler_dry", "boiler_check_failed", "boiler_foreign", "boiler_paused", "boiler_resumed")
 ACTIONS = (ACT_FLOW, ACT_ON, ACT_OFF, ACT_DRY, ACT_FAIL, ACT_FOREIGN, ACT_PAUSE, ACT_RESUME,
-           *PERIOD_ACTIONS)  # 0.48: Antipendelzeit (boiler_period)
+           *PERIOD_ACTIONS, ACT_RELEASE)  # 0.48: Antipendelzeit (boiler_period); 0.77: „Heizen einschalten“
 LOG_ROOM, LOG_NAME = "boiler", "Kessel"
 
 
@@ -53,7 +54,8 @@ class BoilerStatus:
         return [{**dict(r), "time": local(r["ts"]).isoformat(), "kind": "boiler", "name": LOG_NAME} for r in rows]
 
     def warnings(self, now_ts: int) -> list[str]:
-        """Hinweise: Pause, Fehlschlag, fremder Schreiber, gesperrt, Zurückschalten, Wächter – ohne Uhrzeit."""
+        """Warnungen (orange): Pause, Fehlschlag, gesperrt, Abweisung, kein Ziel, fremder Schreiber – ohne Uhrzeit.
+        Was das Heizen ganz verhindert, steht zusätzlich als schwerer Fehler oben (``heat_stop``, 0.77)."""
         st, mode, out = self.state, self.mode, []
         lc, paused, fails = st.get("last_check"), st.get("paused"), int(st.get("fails", 0))
         if mode == "heatpilot" and paused:
@@ -70,6 +72,12 @@ class BoilerStatus:
             out.append(f"Anderer Schreiber am Kessel (zuletzt {br.LABELS[what]} {shown(what, last['from'])} → "
                        f"{shown(what, last['to'])}, {_ago(now_ts - last['ts'])}) – Regler noch am Bus oder eine "
                        "Automation?")
+        return out
+
+    def hints(self, now_ts: int) -> list[str]:
+        """Hinweise (grau, seit 0.77 getrennt von den Warnungen): nach dem Zurückschalten, Wächter fehlt bzw. aus –
+        nichts davon hält das Heizen auf."""
+        st, mode, out = self.state, self.mode, []
         stop = st.get("stopped")
         if mode != "heatpilot" and stop and now_ts - stop["ts"] < HINT_S:
             out.append(f"HeatPilot schreibt den Kessel nicht mehr – {br.HINT_BACK}")
@@ -169,7 +177,7 @@ class BoilerStatus:
             "watchdog": {**watchdog.status(self.eng, mode),
                          "guide": watchdog.guide(self.eng.cfg.notify_targets)},
             "heartbeat": {"entity": watchdog.HEARTBEAT, "last": _iso(getattr(self.eng, "heartbeat_ts", None))},
-            "status_text": self._status(), "warnings": self.warnings(now_ts),
+            "status_text": self._status(), "warnings": self.warnings(now_ts), "hints": self.hints(now_ts),
             "notes": [br.HINT_FAILSAFE, self.period.note()],
             "period": self.period.as_dict(),  # 0.48: Antipendelzeit anpassen
             "rules": {"flow_min": lo, "flow_max": hi, "step_k": br.STEP_K, "flow_gap_s": br.FLOW_GAP_S,

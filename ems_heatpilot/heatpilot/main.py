@@ -28,7 +28,7 @@ from . import boiler_period, disinfect_entity, disinfect_rule, floor_limit, hous
 from . import card_bridge, room_ids, room_switch  # 0.44: feste Raumkennung, Thermostatwechsel; 0.56: Karten
 from . import live_log  # 0.50: Entscheidung von Weg B ins 30-s-Protokoll
 from . import room_heating, sensor_gone, valve_learn  # 0.45: Heizleistung vom alten Thermostat; 0.45.1
-from . import valve_leak  # 0.70: Ventil schließt nicht
+from . import heat_stop, valve_leak  # 0.70: Ventil schließt nicht; 0.77: Heizsperre
 from .app_jobs import JobsMixin
 from .backfill import run_backfill
 from . import room_lead
@@ -254,7 +254,8 @@ class App(JobsMixin):
                                boiler=writes, boiler_lock=lambda: regulator_block(eng),
                                disinfect=dis[0] if disinfect_rule.writes(cfg) else None,
                                disinfect_lock=lambda: disinfect_rule.lock(eng),
-                               valves=room_lead.valve_rooms(found.rooms))  # 0.51: ventilgeführte Räume
+                               valves=room_lead.valve_rooms(found.rooms),  # 0.51: ventilgeführte Räume
+                               release=heat_stop.entity(found, eng.states))  # 0.77: Knopf „Heizen einschalten“
         eng.notifier = Notifier(self.store, self.control, cfg.notify_targets,
                                 carry=old.notifier if old is not None else None)
         eng.notifier.quiet = lambda: cfg.is_night_at(datetime.now().astimezone())  # 0.71: nachts keine Meldungen
@@ -409,6 +410,7 @@ async def health_step(app: App, now: float | None = None) -> None:
     health = getattr(eng, "boiler_health", None) if eng is not None else None
     if health is not None:
         health.step(now)
+        heat_stop.step(eng, now)  # 0.77: „Heizen abschalten“ an – Protokoll und Meldung
         await send_notes(app, eng)
 
 

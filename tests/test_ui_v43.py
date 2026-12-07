@@ -312,7 +312,7 @@ def test_overview_status_rooms_warnings_and_last_write(tmp_path):
     rooms = r["rooms"]
     assert plain(rooms).startswith("HeatPilot steuert · Nacht bis 04:30 · 4 von 5 Räumen machen mit")
     assert "Einschränkungen: Küche lernt noch. Einzelheiten ›" in plain(rooms)
-    assert '<div class="st st-err"><span class="dot dot-err"></span><span class="st-t">⚠ Bad: 3 Schreibfehler' in rooms  # rot
+    assert '<div class="st st-warn"><span class="dot dot-warn"></span><span class="st-t">⚠ Bad: 3 Schreibfehler' in rooms  # 0.77: orange
     assert "was du von Hand einstellst" not in plain(rooms)  # 0.55: ohne Erklärsatz
     assert plain(r["watch"]) == "Beobachten"  # 0.55: ohne Erklärsatz, ohne „machen mit“
     assert plain(r["last"]) == "Di., 03:30 · Wohnzimmer · Soll 18 °C (nacht) Protokoll ›"

@@ -63,14 +63,14 @@ def _text(value) -> str | None:
     return None if text.lower() in NO_VALUE else text
 
 
-def _bar(v: float | None) -> str:
+def bar(v: float | None) -> str:
     return "–" if v is None else f"{v:.1f}".replace(".", ",") + " bar"
 
 
 def plant_text(eng) -> str:
     """„Anlagendruck 0,1 bar · Kesselstatus 6A (227)“ – für Meldungen anderer Teile (``boiler_watch``)."""
     code, nr = _text(eng._boiler("service_code")), _text(eng._boiler("service_num"))
-    parts = [f"Anlagendruck {_bar(num(eng._boiler('sys_press')))}"]
+    parts = [f"Anlagendruck {bar(num(eng._boiler('sys_press')))}"]
     if code:
         parts.append(f"Kesselstatus {code}" + (f" ({nr})" if nr else ""))
     return " · ".join(parts)
@@ -119,14 +119,14 @@ def checks(eng, add) -> None:
                                (int(time.time()) - 7 * 86400,))
         low = rows[0]["lo"] if rows and rows[0]["lo"] is not None else press
         if press < PRESS_CRIT:
-            add("error", "Anlagendruck", f"{_bar(press)} – zu wenig Wasser in der Heizung, bitte nachfüllen")
+            add("error", "Anlagendruck", f"{bar(press)} – zu wenig Wasser in der Heizung, bitte nachfüllen")
         elif press < PRESS_LOW or low < PRESS_LOW:
-            add("warn", "Anlagendruck", f"{_bar(press)} (7-Tage-Minimum {_bar(low)}) – unter {_bar(PRESS_LOW)}, "
+            add("warn", "Anlagendruck", f"{bar(press)} (7-Tage-Minimum {bar(low)}) – unter {bar(PRESS_LOW)}, "
                                         "bitte nachfüllen")
         elif press > PRESS_HIGH:
-            add("warn", "Anlagendruck", f"{_bar(press)} – ungewöhnlich hoch (Ausdehnungsgefäß prüfen lassen)")
+            add("warn", "Anlagendruck", f"{bar(press)} – ungewöhnlich hoch (Ausdehnungsgefäß prüfen lassen)")
         else:
-            add("ok", "Anlagendruck", f"{_bar(press)} (7-Tage-Minimum {_bar(low)})")
+            add("ok", "Anlagendruck", f"{bar(press)} (7-Tage-Minimum {bar(low)})")
     health = getattr(eng, "boiler_health", None)
     st = health.state if health is not None else {}
     if st.get("fault"):
@@ -140,7 +140,7 @@ def checks(eng, add) -> None:
     if st.get("refills"):
         r = st["refills"][-1]
         add("info", "Nachfüllen", f"zuletzt {time.strftime('%d.%m.%Y %H:%M', time.localtime(r['ts']))}: "
-                                  f"{_bar(r['from'])} → {_bar(r['to'])}")
+                                  f"{bar(r['from'])} → {bar(r['to'])}")
 
 
 def loss_fit(points: list[tuple[int, float]]) -> dict | None:
@@ -199,7 +199,7 @@ class BoilerHealth:
         if not normal(code) and fault is None and ts - st["code_ts"] >= FAULT_HOLD_S:
             st["fault"] = {"ts": st["code_ts"], "code": code, "nr": nr, "press": press}
             text = (f"Kessel meldet Störung {code}" + (f" ({nr})" if nr else "") + f" und heizt nicht – Anlagendruck "
-                    f"{_bar(press)}. Am Kessel ablesen, entstören bzw. Wasser nachfüllen")
+                    f"{bar(press)}. Am Kessel ablesen, entstören bzw. Wasser nachfüllen")
             self._event(ts, "fault", code, press, text)
             log.warning("Kessel: %s", text)
             self._problem(K_FAULT, text, ts)
@@ -220,7 +220,7 @@ class BoilerHealth:
         st["last_code"] = last
         if first:
             return  # beim ersten Lesen nur merken – das ist kein neuer Fehler
-        text = f"Kessel hat einen neuen Fehler gespeichert: {last} (Anlagendruck {_bar(press)})"
+        text = f"Kessel hat einen neuen Fehler gespeichert: {last} (Anlagendruck {bar(press)})"
         self._event(ts, "error", last, press, text)
         log.warning("Kessel: %s", text)
         if st.get("fault") is None and self.notifier is not None:
@@ -239,7 +239,7 @@ class BoilerHealth:
         last = (self.state.get("refills") or [{}])[-1].get("ts", 0)
         if (prev and ts - prev[0] <= REFILL_WINDOW_S and press - prev[1] >= REFILL_K
                 and ts - last >= REFILL_GAP_S):
-            text = f"Anlage nachgefüllt: {_bar(prev[1])} → {_bar(press)}"
+            text = f"Anlage nachgefüllt: {bar(prev[1])} → {bar(press)}"
             self.state["refills"] = (self.state.get("refills") or [])[-19:] + [
                 {"ts": ts, "from": prev[1], "to": press}]
             self.state["loss_ts"] = 0  # Verlust ab jetzt neu
@@ -253,21 +253,21 @@ class BoilerHealth:
             if ts - since >= LOW_HOLD_S:
                 if "low_event" not in st:
                     st["low_event"] = ts
-                    self._event(ts, "low", None, press, f"Anlagendruck unter {_bar(PRESS_LOW)}")
+                    self._event(ts, "low", None, press, f"Anlagendruck unter {bar(PRESS_LOW)}")
                 self._problem(K_LOW, self._low_text(press), ts)
         elif press >= PRESS_LOW + CLEAR_K:
             st.pop("low_since", None)
             st.pop("low_event", None)
             if self.notifier is not None:
-                self.notifier.solved(K_LOW, f"Anlagendruck wieder in Ordnung ({_bar(press)})", ts)
+                self.notifier.solved(K_LOW, f"Anlagendruck wieder in Ordnung ({bar(press)})", ts)
 
     def _low_text(self, press: float) -> str:
         if press < PRESS_CRIT:
-            return (f"Anlagendruck nur {_bar(press)} – zu wenig Wasser in der Heizung, der Kessel schaltet bald auf "
+            return (f"Anlagendruck nur {bar(press)} – zu wenig Wasser in der Heizung, der Kessel schaltet bald auf "
                     "Störung. Bitte nachfüllen")
         loss = self.state.get("loss") or {}
         rate = f" (sinkt um {loss['per_day']:.2f} bar/Tag)".replace(".", ",") if loss.get("warn") else ""
-        return f"Anlagendruck {_bar(press)}{rate} – unter {_bar(PRESS_LOW)}, bitte nachfüllen"
+        return f"Anlagendruck {bar(press)}{rate} – unter {bar(PRESS_LOW)}, bitte nachfüllen"
 
     def rest_points(self, since: int) -> list[tuple[int, float]]:
         """Ruhedruck (Pumpe aus) seit ``since`` aus den Messwerten – vor 0.76 ohne ``pump_on``: Pumpenmodulation 0."""
@@ -289,7 +289,7 @@ class BoilerHealth:
                                   if fit["per_day"] > 0 and fit["last"] > PRESS_LOW else None)
         self.state["loss"] = fit
         if fit and fit["warn"]:
-            left = (f" Bei {_bar(PRESS_LOW)} in ca. {fit['days_to_low']:.0f} Tagen nachfüllen." if fit["days_to_low"]
+            left = (f" Bei {bar(PRESS_LOW)} in ca. {fit['days_to_low']:.0f} Tagen nachfüllen." if fit["days_to_low"]
                     else "")
             self._problem(K_LOSS, f"Anlagendruck sinkt stetig um {fit['per_day']:.2f} bar/Tag ".replace(".", ",") +
                           f"({fit['days']:.0f} Tage) – die Heizung verliert Wasser.{left} Heizungsbauer: "

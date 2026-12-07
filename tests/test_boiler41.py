@@ -398,7 +398,7 @@ def test_switch_back_writes_nothing(tmp_path):
     assert len(calls(ha)) == n and not hasattr(bc, "fallback")  # 0.59: kein Rückfall-Vorlauf
     eng.cfg.boiler_control = "aus"
     bc.plan(T0 + 30)
-    assert any("Regler wieder anschließen" in w for w in bc.warnings(T0 + 30))
+    assert any("Regler wieder anschließen" in w for w in bc.hints(T0 + 30))  # 0.77: Hinweis, keine Warnung
 
 
 def test_restart_keeps_state_and_check(tmp_path):

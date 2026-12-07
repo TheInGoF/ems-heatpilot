@@ -287,7 +287,8 @@ ul.vd-ex .muted { margin-top: 1px; }
    Benachrichtigungen: Zielliste mit Häkchen */
 #ov-dhw { margin: 0; }  /* 0.43: Zeile in Übersicht → Status (im Heizen gibt es sie nicht mehr) */
 .dhw-line .dot, .dhw-box .dot { margin-right: 6px; vertical-align: 0; }
-.dhw-line .warn, .dhw-box .warn { color: #e34948; display: block; margin-top: 3px; }
+.dhw-line .warn, .dhw-box .warn { color: var(--warn-text); display: block; margin-top: 3px; }  /* 0.77: Warnung orange */
+.dhw-line .hint-l, .dhw-box .hint-l, .st-box .hint-l { color: var(--text-muted); display: block; margin-top: 3px; }
 .dhw-line .btn { margin: 6px 8px 0 0; }
 .dhw-note { display: block; margin-top: 4px; color: var(--text-primary); }
 .dhw-ico svg { display: inline-block; width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; color: var(--series-4); }
@@ -468,6 +469,15 @@ details.fold > summary { color: var(--text-primary); font-weight: 500; }
 .dot.dot-err { background: var(--err); }
 .callout { border-radius: var(--r-s); padding: 8px 12px; margin: var(--s2) 0; font-size: var(--fs-text); background: var(--surface-2); color: var(--text-primary); }
 .callout.warn { background: rgba(201, 133, 0, .13); } .callout.err { background: rgba(227, 73, 72, .12); color: var(--err-text); }
+/* 0.77: schwere Fehler (Heizsperre) – oben auf jeder Seite, rot, mit Ursache, Abhilfe und Knopf */
+.alerts { margin: 0 0 var(--s3); }
+.alert { border: 1px solid var(--err); border-left-width: 4px; border-radius: var(--r-s); background: rgba(227, 73, 72, .12);
+  padding: var(--s2) var(--s3); margin: 0 0 var(--s2); font-size: var(--fs-text); color: var(--text-primary); }
+.alert p { margin: var(--s1) 0 0; }
+.alert .al-t { margin: 0; color: var(--err-text); font-size: var(--fs-title); font-weight: 600; }
+.alert .al-k { color: var(--err-text); font-weight: 600; }
+.alert .al-a { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-top: var(--s2); }
+.alerts .callout { margin: 0 0 var(--s2); }
 .badge.ok { border-color: var(--good); color: var(--good-text); } .badge.warn { border-color: var(--warn); color: var(--warn-text); }
 .badge.err { border-color: var(--err); color: var(--err-text); } .badge.info { border-color: var(--series-1); color: var(--accent-text); }
 .seg.seg-b { padding: 3px; gap: 3px; background: var(--surface-2); border: 0; border-radius: var(--r); }
@@ -569,7 +579,7 @@ dialog.hp #dlg-msg { margin: 10px 0 0; } dialog.hp #dlg-msg:empty { display: non
 .link-row span { color: var(--text-muted); font-size: var(--fs-title); line-height: 1; }
 details.dlg-dev { margin-top: 8px; } details.dlg-dev .ctl-info { margin-top: 4px; }
 #boost-note { margin: 8px 0 0; }
-/* Übersicht → Status (0.43): Räume, Warmwasser, Kessel, zuletzt geschrieben – Warnungen rot; ohne Zeile „Aus“ */
+/* Übersicht → Status (0.43): Räume, Warmwasser, Kessel, zuletzt geschrieben – Warnungen orange, Hinweise grau (0.77); ohne Zeile „Aus“ */
 .ov-status { margin-bottom: 12px; }
 h3.st-h { font-size: var(--fs-small); font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 2px; }
 .ov-status h2 + h3.st-h { margin-top: 6px; }
@@ -759,7 +769,7 @@ details.ready-blk > summary { display: flex; flex-wrap: wrap; gap: 2px 8px; alig
 details.ready-blk .ready-boiler { border-top: 0; margin-top: 6px; padding-top: 0; }
 .st-box { margin: var(--s2) 0; }
 .st-box > p { margin: 6px 0 0; font-size: var(--fs-text); }
-.st-box .warn { color: var(--err-text); display: block; margin-top: 3px; }
+.st-box .warn { color: var(--warn-text); display: block; margin-top: 3px; }
 .callout[hidden] { display: none; }
 .sw-item p { margin: 0 0 4px; } .sw-acts { flex-wrap: wrap; gap: 6px; margin-top: 6px; } .sw-log { margin: 4px 0; padding-left: 18px; font-size: var(--fs-text); }
 .r-relearn-row { margin-top: 8px; flex-wrap: wrap; gap: 6px; }
@@ -779,6 +789,7 @@ ul.rules li { margin: 3px 0; }
 <main>
   <h1 style="display:flex;align-items:center;gap:10px"><img src="icon.svg" alt="" width="36" height="36"> EMS HeatPilot</h1>
   <nav class="tabs"><button id="tab-heat" class="active" onclick="showTab('heat')">Heizen</button><button id="tab-overview" onclick="showTab('overview')">Übersicht</button><button id="tab-live" onclick="showTab('live')">Live</button><button id="tab-settings" onclick="showTab('settings')">Einstellungen</button></nav>
+  <div id="alerts" class="alerts" hidden></div>
   <div id="setup-banner" class="banner" hidden>Noch nicht eingerichtet – bitte einmal die <a href="#" onclick="showTab('settings');return false">Einstellungen</a> prüfen und speichern. Vorschläge aus der automatischen Erkennung sind schon eingetragen.</div>
   <section id="view-live" hidden>
     <div class="live-head">
@@ -1614,7 +1625,7 @@ function readyLine(r, pil) {
     : `HeatPilot wäre ${r.level === "eingeschränkt" ? "eingeschränkt bereit" : "nicht bereit"}: ${rest}`;
   return `<span class="ready-line" id="ready-line">${readyDot(lv.dot)}<span>${text} <a href="#" onclick="openReadiness();return false">Einzelheiten ›</a></span></span>`;
 }
-// Übersicht → Status, Block „Räume“: Modus mit Phase und Pause, wer mitmacht, Urlaub, Bereitschaft, Warnungen rot
+// Übersicht → Status, Block „Räume“: Modus mit Phase und Pause, wer mitmacht, Urlaub, Bereitschaft, Warnungen orange (0.77)
 // (gehen zusätzlich als Benachrichtigung raus), dazu der Satz, was HeatPilot schreibt
 function ovRoomsHtml(c, r, sum) {
   const pil = c.mode === "heatpilot", paused = !!c.paused_until, vac = sum && sum.vacation;
@@ -1624,7 +1635,7 @@ function ovRoomsHtml(c, r, sum) {
   if (vac && vac.active) h += statusLine("off", `Urlaub${vac.until ? " bis " + timeOf(vac.until) : ""} – Gewohnheiten pausiert`);
   const ready = readyLine(r, pil);
   if (ready) h += `<div class="st st-ready">${ready}</div>`;
-  for (const w of c.warnings || []) h += statusLine("err", `⚠ ${esc(w)}`);
+  for (const w of c.warnings || []) h += statusLine("warn", `⚠ ${esc(w)}`);  // 0.77: Warnung; schwere Fehler stehen oben
   return h;  // 0.55: ohne Erklärsatz – die Übersicht soll knapp bleiben
 }
 // 0.58: Übersicht → Jetzt, je Raum ein Balken: gefüllt bis zur Ist-Temperatur (orange, solange das Thermostat heizt),
@@ -1825,7 +1836,7 @@ async function loadHeat() {
   const j = await getJSON("api/heat");
   if (j.starting) { heatMsg("Startet noch …"); heatTimer = setTimeout(() => loadHeat().catch(heatError), 5000); return; }
   guestMode(j.guest);  // 0.52: Gast-Ansicht (Lovelace) – nur der Reiter „Heizen“, Bedienen ohne Einstellungen
-  HEAT = j; renderHeat();
+  HEAT = j; renderHeat(); renderAlerts(j.alerts);  // 0.77: schwere Fehler oben
   if (!$("view-overview").hidden) loadOvNow().catch(() => {});
   const box = statusPage();  // 0.47.1: Kessel/Warmwasser in den Einstellungen ohne Neuladen aktuell halten
   if (box) {
@@ -1839,6 +1850,47 @@ async function loadHeat() {
 const statusPage = () => typeof SET_PAGE !== "undefined" && !$("view-settings").hidden
   && ["kessel", "raeume"].includes(SET_PAGE);
 function heatError(e) { heatMsg(`<span class="msg-err">${esc(e.message || e)}</span>`); }
+// 0.77: schwere Fehler (api/heat → alerts, sonst api/heat_stop jede Minute) – oben auf jeder Seite, rot, mit Ursache,
+// Abhilfe und Knopf. Nach „Heizen einschalten“ steht statt der Meldung „wird ausgeschaltet“, bis EMS-ESP den neuen Stand
+// meldet (höchstens 30 s, hier bis 90 s Geduld); der Knopf steht auch an der Kessel-Zeile und in der Bereitschaft
+let ALERTS = [], HEAT_ON_TS = 0, ALERT_MSG = "";
+const HEAT_ON_WAIT_MS = 90000;
+const heatOnBtn = (cls = "btn primary big") => `<button type="button" class="${cls} heat-on" onclick="heatOn()">Heizen einschalten</button>`;
+const heatOffNow = () => ALERTS.some((a) => a.key === "heat_off") && Date.now() - HEAT_ON_TS >= HEAT_ON_WAIT_MS;
+function alertHtml(a) {
+  const since = a.since ? ` <span class="muted">seit ${esc(timeOf(a.since))}</span>` : "";
+  return `<div class="alert" role="alert" id="alert-${esc(a.key)}"><p class="al-t">⚠ ${esc(a.title)}${since}</p>` +
+    `<p><span class="al-k">Ursache:</span> ${esc(a.cause)}</p><p><span class="al-k">Abhilfe:</span> ${esc(a.fix)}</p>` +
+    (a.action === "heat_on" ? `<div class="al-a">${heatOnBtn()}</div>` : "") + "</div>";
+}
+function renderAlerts(list) {
+  if (Array.isArray(list)) { ALERTS = list; if (!list.some((a) => a.key === "heat_off")) ALERT_MSG = ""; }
+  const wait = Date.now() - HEAT_ON_TS < HEAT_ON_WAIT_MS && ALERTS.some((a) => a.key === "heat_off");
+  const box = $("alerts");
+  box.innerHTML = ALERTS.filter((a) => !(wait && a.key === "heat_off")).map(alertHtml).join("") +
+    (wait ? '<div class="callout">„Heizen abschalten“ wird ausgeschaltet – EMS-ESP meldet den neuen Stand in höchstens 30 s.</div>' : "") +
+    (ALERT_MSG ? `<div class="callout err">${ALERT_MSG}</div>` : "");
+  box.hidden = !box.innerHTML;
+}
+async function loadAlerts() {
+  try { renderAlerts((await getJSON("api/heat_stop")).alerts); } catch (e) { /* bleibt beim letzten Stand */ }
+}
+async function heatOn() {
+  document.querySelectorAll(".heat-on").forEach((b) => { b.disabled = true; });
+  ALERT_MSG = "";
+  try {
+    const j = await getJSON("api/heat_stop/release", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    HEAT_ON_TS = Date.now();
+    renderAlerts(j.alerts);
+    heatMsg(`<span class="msg-ok">${esc(j.note || "Eingeschaltet.")}</span>`);
+    setTimeout(() => loadHeat().catch(() => {}), 35000);
+  } catch (e) {
+    ALERT_MSG = `Nicht eingeschaltet: ${esc(e.message || e)}`;
+    renderAlerts();
+  }
+  if (HEAT) renderOvStatus();  // Kessel-Zeile mit bzw. ohne Knopf
+}
+setInterval(() => { if ($("view-heat").hidden && $("view-overview").hidden) loadAlerts(); else renderAlerts(); }, 60000);
 // Meldung nach einer Aktion (0.43): im offenen Dialog unter den Knöpfen (#dlg-msg), sonst als Einblendung unten im
 // Reiter Heizen – 3 s, Fehler 6 s. Kein freigehaltener Platz mehr über den Raumkacheln.
 let MSG_TIMER = null;
@@ -5230,17 +5282,20 @@ const dhwStatus = (d) => d.status && d.status.text ? String(d.status.text).repla
 const dhwDecision = (d) => d.decision_until ? `Haltezeit bis ${clock(d.decision_until)}` : d.decision;
 const dhwWarnings = (d) => (d.warnings || []).filter((w) => !(d.paused && DHW_PAUSE.test(w)));
 const dhwDot = (d) => d.paused || dhwWarnings(d).length || (d.writes && !d.entity) ? "dot-warn" : d.active ? "dot-ok" : "";
+// 0.77: Warnungen orange mit ⚠, Hinweise (nach dem Zurückschalten, Wächter) grau ohne – skip: steht schon woanders
+const warnSpans = (ws) => ws.map((w) => `<span class="warn">⚠ ${esc(w)}</span>`).join("");
+const hintSpans = (x, skip) => (x.hints || []).filter((h) => h !== skip).map((h) => `<span class="hint-l">${esc(h)}</span>`).join("");
 let DHW_OPEN = false;  // Link „Einstellungen → Kessel“: nach dem Zeichnen der Einstellungen dorthin springen
 
 // Statuszeile für Heizen und Übersicht: bei „Aus“ nur, solange ein Hinweis gilt (z. B. nach dem Zurückschalten);
 // pausiert mit Knopf „wieder einschalten“, bei Problemen ein Link zu den Einstellungen
 function dhwLine(d, note = "") {
-  if (!d || (d.mode === "aus" && !dhwWarnings(d).length && !note)) return "";
+  if (!d || (d.mode === "aus" && !dhwWarnings(d).length && !(d.hints || []).length && !note)) return "";
   const t = dhwStatus(d), pause = d.paused && d.mode === "heatpilot";
   const text = (/^Warmwasser/.test(t) ? t : `Warmwasser-Soll: ${t}`) + (pause && d.paused_since ? ` · seit ${clock(d.paused_since)}` : "");
   const acts = [pause ? '<button class="btn small" onclick="dhwResume()">wieder einschalten</button>' : "",
     dhwDot(d) === "dot-warn" ? '<a href="#" onclick="dhwOpenSettings();return false">Einstellungen → Kessel</a>' : ""].filter(Boolean);
-  return `${readyDot(dhwDot(d))}${esc(text)}` + dhwWarnings(d).map((w) => `<span class="warn">⚠ ${esc(w)}</span>`).join("") +
+  return `${readyDot(dhwDot(d))}${esc(text)}` + warnSpans(dhwWarnings(d)) + hintSpans(d) +
     (acts.length ? `<span class="boiler-acts">${acts.join(" ")}</span>` : "") +  // 0.43: Knopf und Link in eigener Zeile wie beim Kessel
     (note ? `<span class="dhw-note">${esc(note)}</span>` : "");
 }
@@ -5312,7 +5367,7 @@ function dhwBoxHtml(d, rd, note = "") {
   const lv = rd ? READY[rd.level] || READY["nicht bereit"] : null;
   return `<div class="ready-head">${readyDot(dhwDot(d))}<b id="dhw-status">${esc(dhwStatus(d))}</b></div>` +
     `<p class="muted">${facts.join(" · ")}${hist.length ? `<br>${hist.join(" · ")}` : ""}</p>` +
-    dhwWarnings(d).map((w) => `<span class="warn">⚠ ${esc(w)}</span>`).join("") +
+    warnSpans(dhwWarnings(d)) + hintSpans(d) +
     (d.paused ? `<p>Pausiert seit ${clock(d.paused_since)}${d.pause_reason ? ` (${esc(d.pause_reason)})` : ""} – bis du es wieder einschaltest, ` +
       `auch nach dem Umschalten. <button class="btn small" id="dhw-resume" onclick="dhwResume()">wieder einschalten</button></p>` : "") +
     (note ? `<span class="dhw-note">${esc(note)}</span>` : "") +
@@ -5417,7 +5472,8 @@ let BOILER_OPEN = false, BOILER_GUIDE = false;  // Sprung aus Heizen/Übersicht;
 // Hinweise ohne Doppel: die Pause und die Sperre stehen schon in der Statuszeile
 const boilerWarnings = (b) => (b.warnings || []).filter((w) => !(b.paused && /^Kessel über HeatPilot pausiert/.test(w))
   && !(b.blocked && w.endsWith(b.blocked)));
-const boilerDot = (b) => b.paused || b.blocked || boilerWarnings(b).length ? "dot-warn" : b.active ? "dot-ok" : "";
+const boilerDot = (b) => heatOffNow() && b.mode !== "aus" ? "dot-err"  // 0.77: Heizen abgeschaltet – schwerer Fehler
+  : b.paused || b.blocked || boilerWarnings(b).length ? "dot-warn" : b.active ? "dot-ok" : "";
 // Wert für Texte: Vorlauf in ganzen Grad, Heizbetrieb an/aus (HA meldet "on"/"off", das Protokoll 1/0)
 function boilerVal(what, v) {
   if (v === null || v === undefined || v === "") return "–";
@@ -5428,13 +5484,14 @@ function boilerVal(what, v) {
 // Statuszeile für Heizen und Übersicht: bei „Aus“ nur, solange ein Hinweis gilt (z. B. nach dem Zurückschalten);
 // pausiert mit Knopf „wieder einschalten“, bei Problemen ein Link zur Karte in den Einstellungen
 function boilerLine(b, note = "") {
-  if (!b || (b.mode === "aus" && !boilerWarnings(b).length && !note)) return "";
+  if (!b || (b.mode === "aus" && !boilerWarnings(b).length && !(b.hints || []).length && !note)) return "";
   const pause = b.paused && b.mode === "heatpilot", dot = boilerDot(b);
   const text = String(b.status_text || "Kessel") + (pause && b.paused_since ? ` · seit ${clock(b.paused_since)}` : "");
-  const acts = [pause ? '<button class="btn small" onclick="boilerResume()">wieder einschalten</button>' : "",
-    dot === "dot-warn" ? '<a href="#" onclick="boilerOpenSettings();return false">Einstellungen → Kessel über HeatPilot</a>' : ""].filter(Boolean);
+  const acts = [dot === "dot-err" ? heatOnBtn("btn small") : "",
+    pause ? '<button class="btn small" onclick="boilerResume()">wieder einschalten</button>' : "",
+    dot !== "" && dot !== "dot-ok" ? '<a href="#" onclick="boilerOpenSettings();return false">Einstellungen → Kessel über HeatPilot</a>' : ""].filter(Boolean);
   const per = b.mode !== "aus" && b.period && b.period.status_text ? `<span class="muted" id="ov-period">${esc(b.period.status_text)}</span>` : "";
-  return `${readyDot(dot)}${esc(text)}${per}` + boilerWarnings(b).map((w) => `<span class="warn">⚠ ${esc(w)}</span>`).join("") +
+  return `${readyDot(dot)}${esc(text)}${per}` + warnSpans(boilerWarnings(b)) + hintSpans(b) +
     (acts.length ? `<span class="boiler-acts">${acts.join(" ")}</span>` : "") + (note ? `<span class="dhw-note">${esc(note)}</span>` : "");
 }
 function renderBoilerLine(id, b, note = "") {
@@ -5573,7 +5630,7 @@ function boilerBoxHtml(b, rd, note = "") {
   const lv = rd ? READY[rd.level] || READY["nicht bereit"] : null;
   const wd = (b.watchdog || {}).text;  // der Wächter steht darunter mit eigenem Abschnitt
   return `<div class="ready-head">${readyDot(boilerDot(b))}<b id="boiler-status">${esc(b.status_text || "")}</b></div>` +
-    boilerFacts(b) + boilerWarnings(b).filter((w) => w !== wd).map((w) => `<span class="warn">⚠ ${esc(w)}</span>`).join("") +
+    boilerFacts(b) + warnSpans(boilerWarnings(b)) + hintSpans(b, wd) +
     (b.paused ? `<p>Pausiert seit ${clock(b.paused_since)}${b.pause_reason ? ` (${esc(b.pause_reason)})` : ""} – bis du es wieder ` +
       `einschaltest, auch nach dem Umschalten. <button class="btn small" id="boiler-resume" onclick="boilerResume()">wieder einschalten</button></p>` : "") +
     (note ? `<span class="dhw-note">${esc(note)}</span>` : "") + boilerWatchHtml(b) +
@@ -5700,7 +5757,7 @@ function boilerReadyHtml(x, open) {
     ["Vorlauf-Soll", boilerEntCell("flow", x.flow || {})], ["Heizbetrieb", boilerEntCell("heating", x.heating || {})],
     ["schreibbar laut EMS-ESP", `${can(x.flow || {})} · ${can(x.heating || {})}`],
     ["Regler am Bus", `${reg.present === false ? ok(true, "nein", "") : ok(false, "", reg.present ? "ja" : "unbekannt")} – ${esc(reg.text || "")}`],
-    ["Heizen abschalten", x.heating_off ? `<span class="msg-err">an</span> – ${esc(x.heating_off)}` : "aus"],
+    ["Heizen abschalten", x.heating_off ? `<span class="msg-err">an</span> – ${esc(x.heating_off)} ${heatOnBtn("btn small")}` : "aus"],
     ["Wächter", `${readyDot(WD_DOT[wd.state] || "")} ${esc(wd.text || "–")}`],
     ["Mindestleistung", has(x.min_power_kw) ? `${fmt(x.min_power_kw, 1)} kW` : '<span class="muted">unbekannt – Abnahme-Regel aus</span>'],
     ["letzte Prüfung", lc ? `${clock(lc.time)}: ${BOILER_WHAT[lc.what] || esc(lc.what)} ${boilerVal(lc.what, lc.value)} ${ok(lc.ok, "übernommen", "nicht übernommen")}` : '<span class="muted">noch keine</span>'],

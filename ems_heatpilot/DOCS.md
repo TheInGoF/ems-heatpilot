@@ -1421,7 +1421,9 @@ als Hinweis da; hält es 15 min an, kommt eine Meldung.
 - **Gesperrt nach dem Schreiben:** Antwortet EMS-ESP länger nicht (oder ist der Regler wieder angeschlossen), schreibt
   HeatPilot nichts; nach 15 min kommt eine Meldung – der Kessel behält solange den letzten Wert.
 - **„Heizen abschalten“ an:** EMS-ESP hält die Heizung dann selbst aus und überschreibt das Vorlauf-Soll – HeatPilot
-  schreibt nicht (Hindernis), bis du es in EMS-ESP bzw. Home Assistant ausschaltest. HeatPilot schaltet es nicht.
+  schreibt nicht (Hindernis). Seit 0.77 steht das als schwerer Fehler oben auf jeder Seite, mit Knopf **„Heizen
+  einschalten“** (siehe [Schwere Fehler](#schwere-fehler-oben-seit-077)). HeatPilot schaltet es nur auf diesen Knopf aus,
+  nie von selbst und nie ein.
 - **Zurückschalten** auf Aus oder Trockenlauf: HeatPilot schreibt nichts mehr (seit 0.59 kein Rückfall-Vorlauf) und
   erinnert daran, den Regler wieder anzuschließen bzw. den Kessel selbst zu stellen.
 
@@ -1557,6 +1559,42 @@ in Folge und seit 0.41 dasselbe für den Kessel (Weg B: Vorlauf-Soll bzw. Heizbe
 Änderung, seit 15 min gesperrt bzw. abgewiesen, kein Vorlauf-Soll rechenbar). Titel „HeatPilot“, Text kurz und konkret. Je
 Ereignis eine Meldung – nicht bei jedem Takt – und einmal „wieder in Ordnung“; höchstens eine Meldung je Art in
 6 h.
+
+Seit 0.77 außerdem **„Heizen ist abgeschaltet“** (siehe unten), mit Herkunft und – beim Wiedereinschalten – wie
+lange es an war.
+
+### Schwere Fehler oben (seit 0.77)
+
+Was das Heizen ganz verhindert, steht **rot über allen Reitern** – mit Uhrzeit, **Ursache** und **Abhilfe** – und
+kommt als Meldung aufs Handy:
+
+| Fehler | Wann | Abhilfe |
+|---|---|---|
+| Heizen ist abgeschaltet – kein Raum wird warm | „Heizen abschalten“ (EMS-ESP, `heatingoff`) ist an | Knopf **„Heizen einschalten“** |
+| Kessel gestört | Störcode am Kessel seit 60 s | Display ablesen, entstören, ggf. Wasser nachfüllen |
+| Kessel heizt nicht | Kessel verwirft das Vorlauf-Soll seit 15 min (nur „Kessel über HeatPilot“) | Display ablesen, ggf. entstören bzw. nachfüllen |
+| Zu wenig Wasser | Anlagendruck unter 0,8 bar seit 10 min | Heizungswasser nachfüllen |
+
+**„Heizen einschalten“** schaltet in Home Assistant die Entität „Heizen abschalten“ von EMS-ESP aus
+(`switch.turn_off`, nur diese Entität, nie einschalten – `Control` weist alles andere ab). Der Kessel heizt im nächsten
+Schritt wieder (höchstens 30 s); bis EMS-ESP den neuen Stand meldet, zeigt die Seite „wird ausgeschaltet …“.
+Ohne „Kessel über HeatPilot“ führt HeatPilot den Kessel danach nicht: Er heizt nach dem Regler bzw. – ohne Regler –
+nach seiner eigenen **Heiztemperatur** in EMS-ESP (`heatingtemp`, Obergrenze, ab Werk oft 90 °C). Bei Fußbodenheizung
+diese Obergrenze in EMS-ESP senken; HeatPilot schreibt sie nicht. Den Knopf
+gibt es auch in der Kessel-Zeile unter **Übersicht → Status** (Punkt rot) und in „Bereit für die Steuerung?“. Gibt es
+den Schalter in Home Assistant nicht, nennt die Abhilfe den Weg in EMS-ESP.
+
+**Wer hat es eingeschaltet?** HeatPilot schaltet „Heizen abschalten“ nie ein. Die Ursache nennt, woher die Änderung
+kam: von Hand in Home Assistant, von einer Automation, oder nicht über Home Assistant (EMS-ESP selbst, z. B. Startwert
+nach einem Neustart, oder der Regler im Sommerbetrieb). Ein- und Ausschalten stehen mit Uhrzeit im Anlagen-Protokoll.
+
+**Stufen der Meldungen** in der Oberfläche:
+
+- **Fehler** (rot, oben, Meldung): verhindert das Heizen – die Tabelle oben.
+- **Warnung** (orange, ⚠): HeatPilot kann eine Aufgabe nicht erfüllen – Pause, Schreibfehler, fremder Schreiber,
+  abgewiesen, Kesselwerte unbekannt, Raum nicht beschreibbar.
+- **Hinweis** (grau): zur Information, nichts kaputt – „HeatPilot schreibt nicht mehr, Regler wieder anschließen“
+  nach dem Zurückschalten, Wächter in Home Assistant fehlt bzw. aus.
 
 **Problem-Sensor** `binary_sensor.heatpilot_problem`: an, solange ein Problem offen ist, mit den Gründen im
 Attribut `reasons` (Liste) – für eigene Dashboards und Automationen.
