@@ -1545,6 +1545,20 @@ Ereignis eine Meldung – nicht bei jedem Takt – und einmal „wieder in Ordnu
 Seit 0.77 außerdem **„Heizen ist abgeschaltet“** (siehe unten), mit Herkunft und – beim Wiedereinschalten – wie
 lange es an war.
 
+### Batterien der eingebundenen Geräte (ab 0.78.3)
+
+Unter **Einstellungen → Haus → Batterien** findest du die Übersicht. Unter **Heizen** siehst du
+die Batterien im jeweiligen Raum. HeatPilot ordnet die Batteriesensoren über das gemeinsame
+Gerät in Home Assistant zu. Das funktioniert auch bei umbenannten Entitäten. Die Integration
+muss den Ladestand in Prozent oder eine Batteriewarnung bereitstellen. HeatPilot liest auch
+entsprechende Attribute wie `battery_level` und `battery_low`. Eine Spannung allein reicht nicht aus.
+
+Bei **20 % oder weniger** oder einer Warnung des Geräts meldet HeatPilot die schwache Batterie
+pro Gerät einmalig über die gespeicherten Ziele. Der Problem-Sensor und die Anzeige im Add-on
+funktionieren auch ohne Benachrichtigungsziel. Ein fehlender Messwert löst keine Entwarnung aus.
+Eine Prozentwarnung endet erst bei **mehr als 25 %**, damit kleine Schwankungen keine neuen
+Warnungen auslösen. Eine zusätzliche Warnung des Geräts muss ebenfalls aufgehoben sein.
+
 ### Schwere Fehler oben (seit 0.77)
 
 Was das Heizen ganz verhindert, steht **rot über allen Reitern** – mit Uhrzeit, **Ursache** und **Abhilfe** – und
@@ -1723,9 +1737,22 @@ Neue Geräte erscheinen in der Auswahl und du bestimmst, in welchen Raum sie geh
 5. Unter **Fenster und Türen** wählst du den Kontakt (`binary_sensor`) und klickst auf **Fenster
    hinzufügen** oder **Tür hinzufügen**. Du kannst mehrere Kontakte zuordnen. Die Kachel unter
    **Heizen** meldet offene Kontakte. Im Raum siehst du die einzelnen Zustände. Ein unerreichbarer
-   Kontakt gilt als unbekannt. Die Kontakte lösen keine Heizbefehle aus.
+   Kontakt gilt als unbekannt. Die Kontakte dienen zunächst nur der Anzeige.
+   Aktiviere bei Bedarf **Heizung bei offenem Fenster oder offener Tür pausieren** für diesen Raum.
 6. Klicke auf **Speichern**. Mit **Sensor entfernen** oder **Thermostat entfernen** löst du nur die
    jeweilige Zuordnung. **Raum entfernen** nimmt den gesamten Raum aus der aktiven Liste.
+
+**Lüftungspause ab 0.78.3** wirkt bei „HeatPilot steuert“ in Räumen mit „macht mit“.
+HeatPilot prüft die Kontakte im Live-Takt von etwa 30 Sekunden. Sobald mindestens ein Kontakt
+offen ist, schließt HeatPilot die direkt gesteuerten Ventile im Raum. Temperaturgeführte
+Thermostate erhalten das Frostschutz-Soll von 7 °C. Unterhalb dieser Temperatur darf auch ein
+direkt gesteuertes Ventil zum Frostschutz öffnen. Globale Schreibpausen und bestehende Schutzpausen
+der Ventile haben Vorrang.
+
+Die Betriebsart bleibt erhalten. Der Zeitplan und die Dauer eines Boosts laufen weiter.
+Sobald alle Kontakte wieder geschlossen melden, gilt das dann aktuelle Soll. Ein inzwischen
+abgelaufener Boost wird also nicht neu gestartet. Fällt ein Kontakt während der Pause aus,
+wartet HeatPilot weiter auf die Bestätigung. Du kannst die Pause im Raum auch wieder abschalten.
 
 Bei einem aus einer älteren Version noch offenen Wechsel erscheint zunächst die frühere Tabelle.
 Sie zeigte etwa „Bereich: Wohnzimmer · Gerät: tado Smart Radiator Thermostat VA… (SRT01)“,

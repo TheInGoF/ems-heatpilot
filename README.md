@@ -175,6 +175,14 @@ Maximum. Unter **Temperaturfühler einbeziehen** kannst du Raumfühler und Therm
 Ein Raum kann auch leer bleiben oder nur Temperatur, Luftfeuchte, CO₂, Luftqualität und die Zustände
 von Fenster- und Türkontakten anzeigen.
 
+Unter **Fenster und Türen** kannst du die Heizung für diesen Raum beim Lüften pausieren.
+Ein offener Kontakt genügt. Sobald alle Kontakte wieder geschlossen melden, heizt HeatPilot
+nach dem aktuellen Programm weiter. Der Frostschutz bei 7 °C bleibt aktiv.
+
+**Einstellungen → Haus → Batterien** zeigt, welche eingebundenen Geräte einen Batteriestand
+oder eine Batteriewarnung melden. Bei höchstens 20 % oder einer Warnung des Geräts erscheint
+ein Hinweis. Für Meldungen aufs Handy wählst du unter **Haus → Benachrichtigungen** ein Ziel.
+
 Beim ersten Speichern übernimmt HeatPilot die bestehenden Räume und Gruppen. Falls die bisherige
 Raumverwaltung (ab 0.44) noch eine Entscheidung zum Thermostatwechsel anzeigt, schließe diese vorher ab.
 Home Assistant füllt Datenlücken. Eigene Werte bleiben 720 Tage erhalten (einstellbar).

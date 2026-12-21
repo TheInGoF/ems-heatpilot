@@ -757,6 +757,10 @@ details.ov-fold > .card { border: 0; padding: 0; margin: 8px 0 0; background: no
 .fr-room .fr-box summary { color: var(--text-secondary); font-size: var(--fs-text); margin-top: var(--s2); }
 .fr-room .fr-title { font-weight: 600; margin-top: var(--s4); }
 .ctl-info.fr-id, .dlg-dev .ctl-info { overflow-wrap: anywhere; }
+.battery-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 6px 0; overflow-wrap: anywhere; }
+.battery-row + .battery-row { border-top: 1px solid var(--border); }
+.battery-row .level { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.battery-row .msg-err { grid-column: 1 / -1; color: var(--err-text); }
 .fr-room .fr-line > .fr-thermostat { flex-basis: 210px; }
 .fr-room .fr-id { font-size: var(--fs-small); color: var(--text-secondary); overflow-wrap: anywhere; }
 .fr-room .fr-delete { margin-top: var(--s4); color: var(--err-text); }
@@ -1993,11 +1997,13 @@ const boostLeft = (b) => { const m = Math.max(0, Math.round(b.left_min || 0)), t
 const ownText = (o) => o.mode === "aus" ? "Aus (Frostschutz)"
   : o.mode === "boost" ? `Boost ${fmt(o.sp)}°${boostUntil({ end: o.until })}` : `Manuell ${fmt(o.sp)}°`;
 function tileSoll(r) {
+  if (r.contact_paused) return r.target;
   const c = r.control || {};
   if (managing() && r.managed && c.phase && c.desired !== null && c.desired !== undefined) return (c.own || {}).mode === "aus" ? null : c.desired;
   return r.mode === "off" ? null : r.target;
 }
 function roomState(r) {
+  if (r.contact_paused) return "Lüftungspause · Frostschutz 7 °C";
   if (r.thermostat === null) return "Ohne Thermostat";
   const c = r.control, t = fmt(r.target) + "°";
   if (r.ems) return `Nur Anzeige · ${t}`;  // Heizkreis von EMS-ESP (0.36.3)
@@ -2028,7 +2034,8 @@ function roomTile(r) {
   const right = r.thermostat === null ? "" : r.boost ? `<span class="left">noch ${leftText(r.boost.left_min)}</span>` : off ? `<span class="pw">${ICON.off}</span>` : "";
   return `<button class="rtile soll${off ? " off" : ""}" style="--t-fg:${col.fg};--t-bg:${col.bg}" onclick="openDlg('room','${esc(r.climate)}')">` +
     `<div class="top">${hum}${right}</div>` +
-    `<div><div class="big">${big}</div><h3>${esc(shortName(r.name))}</h3><div class="state">${roomState(r)}</div>${contactText ? `<div class="state"><b>${contactText}</b></div>` : ""}</div></button>`;
+    `<div><div class="big">${big}</div><h3>${esc(shortName(r.name))}</h3><div class="state">${roomState(r)}</div>${contactText ? `<div class="state"><b>${contactText}</b></div>` : ""}` +
+    (r.batteries?.some((b) => b.low) ? '<div class="state"><b>Batterie schwach</b></div>' : "") + "</div></button>";
 }
 // Dialoge: Boost, Zeitplan, Ausschalten, Raum – geschaltet wird erst mit dem Knopf im Dialog
 function openDlg(kind, room) { DLG = { kind, room, built: null }; renderDlg(); const d = $("heat-dlg"); if (!d.open) d.showModal(); }
@@ -2106,19 +2113,30 @@ function syncBoost(j) {
 // 0.72: geführter Raum – der Dialog bedient HeatPilots eigenes Climate (Zeitplan = HeatPilots Plan), nicht das Thermostat
 const ownLed = (r) => managing() && r.managed && r.control && r.control.phase;
 const ownMode = (r) => { const o = (r.control || {}).own; return !o ? "auto" : o.mode === "aus" ? "off" : "heat"; };
+function batteryPanel(rows, house = false) {
+  if (!rows?.length) return "";
+  return '<div class="ctl-info">' + (house ? "" : "<b>Batterien</b>") + rows.map((b) => {
+    const value = !b.available ? "nicht verfügbar" : b.level != null ? fmt(b.level, 0) + " %" : b.low ? "" : "in Ordnung";
+    const label = house && b.room_names?.length ? b.room_names.join(", ") + " · " + b.name : b.name;
+    return `<div class="battery-row"><span>${esc(label)}</span><b class="level">${value}</b>` +
+      (b.low ? '<b class="msg-err">Batterie schwach – bitte wechseln oder aufladen</b>' : "") + "</div>";
+  }).join("") + "</div>";
+}
 function roomDlg(r) {
   if (!r) return "<h2>Raum</h2><p>Nicht mehr vorhanden.</p>";
   const source = r.temperature_mode === "sensor" ? "Fester Fühler · " + r.temperature_sensor :
     ({ avg: "Durchschnitt", min: "Minimum", max: "Maximum" })[r.temperature_mode];
   const rule = source && (r.temperature_sensor || (r.sensors || []).some((s) => s.kind === "temperature") || (r.devices || []).length > 1)
     ? `<div class="ctl-info fr-id">Raumtemperatur · ${esc(source)}${r.temperature_sources?.length ? " · " + r.temperature_sources.length + " ausgewählt" : ""}${r.temp == null ? " · kein gültiger Messwert" : ""}</div>` : "";
-  const sensors = rule + (r.sensors?.length ? sensorList(r) : "");
+  const pause = r.contact_paused ? '<div class="ctl-info"><b>Lüftungspause · Frostschutz 7 °C</b><br>Das eingestellte Soll gilt wieder, sobald alle Fenster und Türen geschlossen melden.</div>' : "";
+  const sensors = pause + rule + (r.sensors?.length ? sensorList(r) : "") + (r.batteries?.length ? batteryPanel(r.batteries) : "");
   if (r.thermostat === null || (!r.ems && (!r.managed || !managing()) && (r.lead === "ventil" || r.platform === "shelly"))) {
     const hint = r.thermostat === null ? "Ohne Thermostat · nur Anzeige" : "Ventilsteuerung in diesem Raum inaktiv";
     return `<h2>${esc(r.name)}</h2><p>${hint}</p>${sensors}` +
       `<button type="button" class="link-row" id="dlg-history" onclick="closeDlg(); openOverview('raeume', '${esc(r.climate)}')">Raumverlauf<span aria-hidden="true">›</span></button>`;
   }
-  const own = ownLed(r), mode = own ? ownMode(r) : r.mode, soll = own ? tileSoll(r) : r.target;
+  const own = ownLed(r), mode = own ? ownMode(r) : r.mode;
+  const soll = r.contact_paused ? r.control?.normal_desired ?? r.comfort : own ? tileSoll(r) : r.target;
   const off = mode === "off", modeName = { auto: "Zeitplan", heat: "Manuell", off: "Aus" };
   const modes = ["auto", "heat", "off"].filter((m) => own || !r.modes.length || r.modes.includes(m));
   const lock = !!r.ems;  // Heizkreis von EMS-ESP: nur Anzeige (0.36.3)
@@ -2129,7 +2147,7 @@ function roomDlg(r) {
     `<div class="dlg-temp"><b>${fmt(r.temp)} °C</b>` +
     `<span class="muted">${r.action === "heating" && r.lead !== "ventil" ? "heizt · " : ""}Ventil ${fmt(r.valve, 0)} %${r.humidity !== null && r.humidity !== undefined ? ` · Feuchte ${fmt(r.humidity, 0)} %` : ""}</span></div>` +
     `<div class="tile-ctl"><button class="btn" onclick="roomTemp('${esc(r.climate)}', -0.5)" ${off || lock ? "disabled" : ""}>−</button>` +
-    `<span>Soll <b>${off ? "aus" : fmt(soll) + " °C"}</b></span>` +
+    `<span>${r.contact_paused ? "Danach" : "Soll"} <b>${off ? "aus" : fmt(soll) + " °C"}</b></span>` +
     `<button class="btn" onclick="roomTemp('${esc(r.climate)}', 0.5)" ${off || lock ? "disabled" : ""}>+</button></div>` +
     `<div class="seg seg-b modes" role="group" aria-label="Betriebsart">${modes.map((m) => `<button type="button"${mode === m ? ' class="on"' : ""} aria-pressed="${mode === m}" onclick="roomMode('${esc(r.climate)}','${m}')"${lock ? " disabled" : ""}>${modeName[m]}</button>`).join("")}</div>` +
     (r.boost ? `<p class="muted dlg-note">Boost läuft noch ${leftText(r.boost.left_min)}${r.boost.local ? " (lokal in HeatPilot)" : ""} – „Zeitplan“ beendet ihn sofort.</p>` : "") +
@@ -2155,7 +2173,8 @@ function ctlInfo(r) {
   if (r.ems) return devices;  // gesperrt – der Hinweis steht schon im Dialog
   if (r.managed && !c?.phase) return devices + '<div class="ctl-info">HeatPilot berechnet das Raumsoll beim nächsten Regeltakt.</div>';
   if (!r.managed) return devices + `<div class="ctl-info">Macht nicht mit – HeatPilot schreibt hier nichts (Einstellungen → Räume → „macht mit“).</div>`;
-  let h = `<div class="ctl-info">HeatPilot: <b>${PHASE[c.phase] || c.phase}</b> → Soll <b>${fmt(c.desired)} °C</b>${c.reason ? ` · ${esc(c.reason)}` : ""}`;
+  let h = r.contact_paused ? `<div class="ctl-info">Im Hintergrund · ${PHASE[c.phase] || c.phase}`
+    : `<div class="ctl-info">HeatPilot: <b>${PHASE[c.phase] || c.phase}</b> → Soll <b>${fmt(c.desired)} °C</b>${c.reason ? ` · ${esc(c.reason)}` : ""}`;
   if (c.next_change) h += `<br>nächste Änderung ${clock(c.next_change)}${c.next_phase ? " " + (PHASE[c.next_phase] || c.next_phase) : ""}`;
   if (vp?.want != null) {
     h += `<br>Ventilziel <b>${fmt(vp.want, 0)} %</b> · gemeldet ${fmt(r.valve, 0)} %`;
@@ -2194,7 +2213,8 @@ function heatAction(a) {
 }
 function roomTemp(c, d) {
   const r = HEAT.rooms.find((x) => x.climate === c); if (!r) return;
-  const t = Math.min(Math.max(((ownLed(r) ? tileSoll(r) : r.target) ?? 20) + d, HEAT.limits.temp_min), HEAT.limits.temp_max);
+  const base = r.contact_paused ? r.control?.normal_desired ?? r.comfort : ownLed(r) ? tileSoll(r) : r.target;
+  const t = Math.min(Math.max((base ?? 20) + d, HEAT.limits.temp_min), HEAT.limits.temp_max);
   heatPost("temp", { room: c, temp: t }, `Soll ${fmt(t)} °C …`);
 }
 function roomMode(c, m) { heatPost("mode", { room: c, mode: m }, "Schalte …"); }
@@ -4490,7 +4510,9 @@ function drawRoom() {
     field("Steuerung", `<label><input type="checkbox" data-field="managed"${r.managed ? " checked" : ""}${ems ? " disabled" : ""}> macht mit</label>`,
       ems ? EMS_LOCK : "Wirkt nur mit Thermostat und „HeatPilot steuert“.") +
     field("Fußboden", floorCell(r.key, r)) + temperatureField(r) + "</div>" + temperatureSources(r) +
-    `<div class="fr-title">Fenster und Türen</div><p class="fr-note">Offene Kontakte erscheinen unter „Heizen“. Die Regelung bleibt unverändert.</p>` +
+    `<div class="fr-title">Fenster und Türen</div>` +
+    `<label><input type="checkbox" data-field="pause_on_open"${r.pause_on_open ? " checked" : ""}${ems ? " disabled" : ""}> Heizung bei offenem Fenster oder offener Tür pausieren</label>` +
+    `<p class="fr-note">Wenn HeatPilot diesen Raum steuert, bleibt beim Lüften nur der Frostschutz bei 7 °C aktiv. Sobald alle Kontakte geschlossen melden, gilt wieder das aktuelle Soll.</p>` +
     sensors(true) + contactFields() +
     `<div class="fr-title">Thermostate</div><p class="fr-note">Beim Wechsel bleiben Raumwerte, Einstellungen und Raummodell erhalten. Das Ventil lernt neu.</p>` +
     (r.devices.length ? r.devices.map(attachedThermostat).join("") : '<p class="muted">Ohne Thermostat wird hier nur gemessen.</p>') +
@@ -6606,6 +6628,9 @@ function renderSettings() {
     </div>`) +
     card("Kessel steuern", boilerSectionHtml(s, BOILC) + emInline("kessel_hp")), true) +  // Weg B (0.41), oben
     part("haus", card("Benachrichtigungen", emInline("benachrichtigungen"))) +
+    part("haus", card("Batterien",
+      '<p class="muted">HeatPilot warnt bei höchstens 20 % Ladung oder wenn das Gerät eine schwache Batterie meldet. Die Ziele wählst du unter „Benachrichtigungen“.</p>' +
+      (s.batteries?.length ? batteryPanel(s.batteries, true) : '<p class="muted">Keine Batteriemeldungen der eingebundenen Geräte verfügbar.</p>'))) +
     part("haus", card("Karten für Home Assistant", '<div id="cards-box"><p class="muted">Lade …</p></div>')) +
     part("exp-haus", card("Erweitert", `<div class="form-grid">
       ${field("Abtastintervall (s)", num("f-sample_interval_s", s.sample_interval_s, "1"))}
@@ -6844,7 +6869,7 @@ async function loadSettings() {
   ENT = await getJSON("api/entities");
   try { EMAP = await getJSON("api/entity_map"); if (EMAP.starting) EMAP = null; }  // Seite „Entitäten“ (0.39.1)
   catch (e) { EMAP = { error: e.message || String(e) }; }
-  SET = j.settings; SET.layout = j.room_layout; SUG = j.suggested; SCHED = j.schedule;
+  SET = j.settings; SET.layout = j.room_layout; SET.batteries = j.batteries || []; SUG = j.suggested; SCHED = j.schedule;
   DEF = j.defaults || {}; CT = j.climate_targets || {}; CTRL = j.control || {}; BAL = j.balance || {};
   SLEEP = j.sleep || null;  // Nachtzeiten aus dem Stromverbrauch (0.36)
   VFOUND = j.valve_found || {};  // 0.45: genutzt, zum Speichern angeboten (0.45.1: nur, solange es sie gibt)

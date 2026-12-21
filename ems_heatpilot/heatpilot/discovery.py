@@ -66,7 +66,6 @@ class Room:
     room_id: str | None = None
     lead: str = "temp"
     valve_pos: str | None = None  # number-Entität der Ventilöffnung (0–100 %, z. B. Shelly BLU TRV)
-
     fixed: bool = False
     primary: str | None = None
     sensors: list[dict] = field(default_factory=list)
@@ -74,6 +73,7 @@ class Room:
     temperature_sensor: str | None = None
     temperature_sources: list[str] | None = None  # None = automatische Auswahl wie in 0.78.1
     since: int = 0  # HA-Historie dieser Zuordnung erst ab hier
+    pause_on_open: bool = False
 
     @property
     def thermostat(self) -> str | None:

@@ -29,7 +29,7 @@ import logging
 import time
 from typing import NamedTuple
 
-from . import balance_auto, guards, room_lead, room_modes, valve_pid, valve_range
+from . import balance_auto, guards, room_contacts, room_lead, room_modes, valve_pid, valve_range
 from .dhw_rule import CHECK_MAX_S, CHECK_S, MAX_FAILS
 from .values import num
 
@@ -136,13 +136,16 @@ class ValvePidControl:
         """Ein gemeinsames Öffnungsziel je Raum, danach getrennte Entscheidungen je Heizkörper."""
         valves = [(v, saved, self.current(v)) for v, saved in _valves(room, st)]
         info = (loop.rooms if loop is not None else {}).get(room.climate) or {}
-        sp = info.get("desired")
+        opened = room_contacts.paused(self.eng, room)
+        sp = room_contacts.FROST_C if opened else info.get("desired")
         reading = self.eng.room_reading(room)
         temp = reading[1] if reading else None
         active = sp is not None and not paused and managing
-        close = active and temp is not None and valve_pid.over_setpoint(float(sp), temp)
+        stopping = opened and (temp is None or temp >= room_contacts.FROST_C)
+        close = active and (stopping or (temp is not None and valve_pid.over_setpoint(float(sp), temp)))
         for valve, saved, current in valves:
-            self._watch(valve, saved, current, ts)
+            if not stopping and not saved.get("contact_close"):
+                self._watch(valve, saved, current, ts)
             # Ein überholtes Öffnungsziel darf das Schließen nicht 15 min blockieren.
             if not (close and current is not None and (saved.get("check") or {}).get("value", 0) > 0):
                 self._verify(valve, saved, current, ts)
@@ -150,7 +153,7 @@ class ValvePidControl:
             st.pop("want", None)
             st["why"] = "Pause" if paused else "Steuerung nicht auf „HeatPilot steuert“ bzw. noch kein Wunsch-Soll"
             return
-        if temp is None:
+        if temp is None and not stopping:
             st.pop("want", None)
             for valve, saved, current in valves:
                 self._blind(valve, saved, ts, current)
@@ -158,34 +161,50 @@ class ValvePidControl:
                 st["why"] = "keine Raumtemperatur"
             return
         cap = balance_auto.cap(self.state.get("bal") or {}, room.climate)
-        model = self.eng.rooms.get(room.climate)
-        ok = model is not None and guards.check_room(model)["ok"]
-        target = valve_pid.step(st.setdefault("pid", {}), float(sp), temp, flow, t_out,
-                                model if ok else None, ts, hi=cap)
-        obs.append((room.climate, temp, float(sp), target, cap))
+        if stopping:
+            target = 0.0  # keine PID- oder Abgleich-Lernschritte während der Lüftung
+            if "pid" in st:
+                st["pid"].pop("ts", None)
+                st["pid"].pop("slow_since", None)
+        else:
+            model = self.eng.rooms.get(room.climate)
+            ok = model is not None and guards.check_room(model)["ok"]
+            pid = {} if opened else st.setdefault("pid", {})  # Frostschutz ohne I-Anteil des Komfortbetriebs
+            target = valve_pid.step(pid, float(sp), temp, flow, t_out, model if ok else None, ts, hi=cap)
+            if not opened:
+                obs.append((room.climate, temp, float(sp), target, cap))
         own = (info.get("own") or {}).get("mode")
-        prefix = f"{room_modes.LABELS.get(own, own)} · " if own else ""
+        prefix = "Lüftungspause · " if opened else (f"{room_modes.LABELS.get(own, own)} · " if own else "")
         st["want"], st["cap"] = int(round(target)), cap
         st["why"] = f"{prefix}{len(valves)} Ventile · Ziel {st['want']} %"
         for valve, saved, current in valves:
-            saved.pop("blind", None)
-            last = saved.get("last") or {}
-            d = valve_pid.decide(target, current, ts, last.get("ts"), _hold(saved), last.get("value"))
-            chk = saved.get("check")
-            if current is None:
-                saved["why"] = "Ventilstellung nicht verfügbar"
-            elif ts < _hold(saved):
-                saved["why"] = "Fehlerpause" if ts < saved.get("pause_until", 0) else d.why
-            elif chk and not (close and chk["value"] > 0):
-                saved["why"] = prefix + f"Warte auf Bestätigung für {chk['value']} %"
-            elif d.write or chk:
-                # Auch bei noch gemeldeten 0 % den laufenden Öffnungsbefehl ablösen.
-                reason = "Über Soll, Ventil schließen" if close else d.why
-                saved["why"] = prefix + reason
-                why = f"{reason} · Ist {temp:g} °C · Soll {sp:g} °C ({info.get('phase') or '–'})"
-                self.pending.append((valve, saved, d.value, why))
-            else:
-                saved["why"] = prefix + d.why
+            self._plan_valve(valve, saved, current, ts, target, stopping, close, prefix, temp, sp, info)
+
+    def _plan_valve(self, valve, saved, current, ts, target, stopping, close, prefix, temp, sp, info):
+        saved.pop("blind", None)
+        if current is None:
+            saved["why"] = "Ventilstellung nicht verfügbar"
+            return
+        last, chk = saved.get("last") or {}, saved.get("check")
+        resume = saved.get("contact_close") and not stopping and round(target) > 0
+        d = valve_pid.decide(target, current, ts, None if resume else last.get("ts"), _hold(saved), last.get("value"))
+        if ts < _hold(saved):
+            saved["why"] = "Fehlerpause" if ts < saved.get("pause_until", 0) else d.why
+            return
+        if stopping:
+            saved["contact_close"] = True
+        elif not chk:
+            saved.pop("contact_close", None)
+        if chk and not (close and chk["value"] > 0 or resume and chk["value"] == 0):
+            saved["why"] = prefix + f"Warte auf Bestätigung für {chk['value']} %"
+        elif d.write or chk:
+            reason = "Lüftungspause" if stopping else ("Über Soll, Ventil schließen" if close else d.why)
+            saved["why"] = prefix + d.why if stopping else prefix + reason
+            actual = f"{temp:g} °C" if temp is not None else "unbekannt"
+            why = f"{reason} · Ist {actual} · Soll {sp:g} °C ({info.get('phase') or '–'})"
+            self.pending.append((valve, saved, d.value, why))
+        else:
+            saved["why"] = prefix + d.why
 
     def _watch(self, room, st: dict, current: float | None, ts: int) -> None:
         """Fremde Hand: Ventil weicht vom zuletzt Geschriebenen ab, ohne dass HeatPilot gerade geschrieben hat."""
@@ -269,6 +288,8 @@ class ValvePidControl:
                 st["why"] = f"nicht geschrieben ({err})"
                 log.warning("Ventil %s: nicht geschrieben (%s)", room.name, err)
                 continue
+            if value > 0:
+                st.pop("contact_close", None)
             st["last"] = {"ts": int(now), "value": int(value), "before": before}
             st["check"] = {"due": now + CHECK_S, "until": now + max(CHECK_MAX_S, ARRIVE_S), "value": int(value),
                            "before": before}

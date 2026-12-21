@@ -93,19 +93,20 @@ class Notifier:
         self.held = carry.held if carry is not None else False  # Warteschlange über Nacht zurückgehalten
 
     # ------------------------------------------------------------------ Probleme
-    def problem(self, key: str, text: str, ts: float | None = None) -> bool:
+    def problem(self, key: str, text: str, ts: float | None = None, *, notify_unsent: bool = False) -> bool:
         """Problem öffnen bzw. seinen Text auffrischen. Gemeldet wird nur beim Öffnen und höchstens alle 6 h je
-        Schlüssel. True, wenn eine Meldung vorgemerkt wurde."""
+        Schlüssel. Bei ``notify_unsent`` darf ein erstmals hinzugefügtes Ziel eine offene Warnung erhalten."""
         ts = time.time() if ts is None else ts
         e = self.state.get(key)
-        if e and e.get("open"):
+        if e and e.get("open") and not (notify_unsent and self.targets and e.get("sent") is None):
             if e.get("text") != text:
                 e["text"] = text
                 self._save()
             return False
         sent = (e or {}).get("sent")
         send = bool(self.targets) and (sent is None or ts - sent >= REPEAT_S)
-        self.state[key] = {"open": True, "text": text, "since": ts, "sent": ts if send else sent, "notified": send}
+        since = e["since"] if e and e.get("open") else ts
+        self.state[key] = {"open": True, "text": text, "since": since, "sent": ts if send else sent, "notified": send}
         if send:
             self.queue.append((key, text))
         log.warning("Problem: %s%s", text, "" if send else " (keine Meldung: kein Ziel bzw. schon gemeldet)")
@@ -125,6 +126,11 @@ class Notifier:
         log.info("Problem erledigt: %s%s", e.get("text"), "" if send else " (ohne Meldung)")
         self._save()
         return send
+
+    def discard(self, key: str) -> None:
+        """Beim Entfernen eines Geräts auch über Nacht zurückgehaltene Meldungen verwerfen."""
+        self.queue[:] = [(k, t) for k, t in self.queue if k not in (key, key + OK_SUFFIX)]
+        self.solved(key, quiet=True)
 
     def open_keys(self, prefix: str = "") -> dict[str, str]:
         """Offene Probleme {Schlüssel: Text}, optional nur mit diesem Anfang."""
