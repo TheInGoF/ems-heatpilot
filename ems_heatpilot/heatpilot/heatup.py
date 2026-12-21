@@ -123,11 +123,13 @@ def track(st: dict, phase: str, setpoint: float, until, temp: float | None, ts: 
 def engine_shared_flow(eng, readings: dict, t_out: float | None) -> float | None:
     """Gemeinsamer Vorlauf fürs tägliche Vorheizen (``shared_flow``) der Räume, die mitmachen, ein plausibles
     Modell haben und mehr als 0,3 K unter Komfort liegen – mit der Mindestleistung des Kessels (``controlloop``)."""
-    from . import guards
+    from . import guards, room_contacts
     from .boiler_flow import min_power_kw
 
     out, rooms = 5.0 if t_out is None else t_out, []
     for r in eng.found.rooms:
+        if room_contacts.paused(eng, r):
+            continue
         m, temp = eng.rooms.get(r.climate), (readings.get(r.climate) or (None, None))[1]
         if r.managed and m is not None and temp is not None and temp < r.comfort - 0.3 and guards.check_room(m)["ok"]:
             rooms.append((m, temp, float(r.comfort), out))

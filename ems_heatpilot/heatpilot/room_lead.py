@@ -46,6 +46,9 @@ def valve_led(room) -> bool:
 
 def valve_setpoint(eng, room, fallback=None) -> float | None:
     """Das Raumsoll des aktiven Ventilreglers. Der lokale Thermostatwert kann davon unabhängig sein."""
+    from . import room_contacts  # room_contacts nutzt valve_led
+    if room_contacts.paused(eng, room):
+        return room_contacts.FROST_C
     if not (room.managed and valve_led(room)):
         return fallback
     rooms = getattr(getattr(eng, "control_loop", None), "rooms", None) or {}

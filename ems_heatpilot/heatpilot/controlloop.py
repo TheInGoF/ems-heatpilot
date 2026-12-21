@@ -9,25 +9,17 @@ Der Wunschzustand ist eine reine Funktion ``desired(...)`` (testbar) mit den Pha
    laut Modell braucht (gedeckelt auf ``preheat_max_h``, mindestens 15 min; seit 0.46.5 sanft, ``preheat_hours``,
    und ein begonnenes Vorheizen bleibt bis zum Ziel, ``preheating``). Seit 0.37 mit der
    Außentemperatur zum Zielzeitpunkt (Nachtende, Ankunft, Rückkehr) laut Vorhersage, sonst der aktuellen.
-3. Niemand zu Hause (sicher) → seit 0.49 nach Entfernung der nächsten Person (``away``, wie Tado), erwartete Ankunft
-   innerhalb der Aufheizzeit → vorheizen (rechtzeitig für Komfort − ``arrival_margin_k``). Tracker unbekannt oder
-   Ankunft offen (Gewohnheit lernt noch) → Komfort.
+3. Niemand zu Hause → nach Entfernung (``away``) vorheizen für Komfort − ``arrival_margin_k``.
+   Tracker unbekannt oder Ankunft offen → Komfort.
 4. Sonst Komfort.
 
-Geschrieben wird nur bei einer Änderung des Wunsch-Sollwerts (Phasenwechsel), nicht jeden Takt. Hat jemand von Hand
-gedreht (Soll ≠ zuletzt geschrieben), bleibt das bis zum nächsten Phasenwechsel – dann schreibt HeatPilot den
-Wunschzustand auch, wenn er sich nicht ändert (vorheizen → komfort). Automatik (0.71) und „aus“ (0.74.2, nach
-``OFF_GRACE_S``) am Thermostat sind keine Hand: zurück zum Wunsch, ohne Meldung. Pause hält alle Schreibvorgänge an;
-ein Boost, der in der Pause abläuft, endet mit dem Soll von vorher. Fehler: nach ``RETRY_MIN`` erneut, ab ``MAX_FAILS``
-Hinweis und Meldung (``notify``, einmal je Ereignis; der erste Erfolg danach: „wieder in Ordnung“).
-Seit 0.40 legt die Ventilführung (``valve_control``, Schalter „Ventile führen“) höchstens einen Schritt auf das
-Wunsch-Soll: ``plan()`` fragt sie je Raum (``Guide.plan``) – Phasenwechsel, Hand, Boost und Pause gehen vor –,
-geschrieben wird auf demselben Weg; erst ein erfolgreicher Schreibvorgang macht den Schritt gültig (``Guide.wrote``).
-Ein eigener Schritt zählt nie als Hand: Steht am Thermostat, was HeatPilot zuletzt schreiben wollte (``tried``) bzw.
-der laufende Schritt, gilt das als geschrieben; meldet es bis zu ``GRACE_TICKS`` Takte danach noch den Wert von vorher,
-ist es noch nicht angekommen (``_observe``, danach einmal erneut, 0.68). Verwirft die Führung einen Schritt wegen Hand,
-gilt das Wunschsoll als zuletzt geschrieben; vor einer Pause, „Beobachten“ oder „macht mit“ aus nimmt ``release``
-laufende Schritte zurück. Seit 0.75 schützt ``mold`` zu feuchte Räume (Nacht und Abwesend höchstens 1 K unter Komfort).
+Die Steuerung schreibt bei Änderungen. Eine Hand am Thermostat gilt bis zum nächsten Phasenwechsel.
+Automatik und „aus“ nach ``OFF_GRACE_S`` führen zurück zum Wunsch. Die globale Pause hält Schreibvorgänge
+an. Die Lüftungspause eines Raums legt Frostschutz über dessen laufendes Programm (``room_contacts``).
+Fehler nach ``RETRY_MIN`` erneut versuchen, ab ``MAX_FAILS`` melden. ``valve_control`` darf das Soll
+um einen Schritt anpassen, bis der Raum die Führung verlässt oder ein Handeingriff Vorrang hat.
+``_observe`` unterscheidet langsame Rückmeldungen von Handeingriffen, ``release`` nimmt die laufenden
+Schritte vor einer Pause oder einer Änderung der Raumsteuerung zurück.
 Sollwerte gelten ab 0,1 K als verschieden (``_same``, mit Toleranz für Gleitkommareste).
 ``plan()`` (Takt der Engine, nach ``dhw_step``) sammelt, ``apply()`` schreibt (nur über ``Control``), ``stop()`` hält es an.
 """
@@ -41,7 +33,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
-from . import dhw_target, guards, heatup, mold, override, room_lead, room_modes, valve_control
+from . import dhw_target, guards, heatup, mold, override, room_contacts, room_lead, room_modes, valve_control
 from .control import TEMP_MAX, TEMP_MIN
 from .boiler_status import ACTIONS as BOILER_ACTIONS
 from .boiler_status import LOG_NAME as BOILER_LOG_NAME
@@ -98,8 +90,6 @@ class Desired(NamedTuple):
     phase: str
     reason: str
     until: datetime | None  # geplanter nächster Wechsel (None: keiner absehbar)
-
-
 
 
 def reach_c(model, target: float, max_flow: float, t_out: float) -> float | None:
@@ -200,7 +190,6 @@ class ControlLoop:
         """Schleife außer Dienst stellen – ein noch laufendes ``apply()`` bricht vor dem nächsten Schreiben ab."""
         self.stopped = True
 
-    # ------------------------------------------------------------------ Eingänge
     def presence(self, now: datetime, sample: dict) -> Presence:
         """Wie ``Engine.dhw_recommend``: Urlaub → Rückkehr, niemand da → Ankunft/offen."""
         home = sample.get("home_count")
@@ -233,10 +222,8 @@ class ControlLoop:
                  if self.pause_until else "läuft weiter")
         return self.pause_until
 
-    # ------------------------------------------------------------------ Takt
     def plan(self, ts: int, sample: dict, rooms: list[tuple]) -> None:
-        """Wunschzustände bestimmen und Schreibvorgänge vormerken (schreibt selbst nichts). Seit 0.40 legt die
-        Ventilführung (``valve_control``, eigener Schalter) höchstens einen Schritt auf das Wunsch-Soll."""
+        """Wunschzustände bestimmen und Schreibvorgänge vormerken. Die Ventilführung darf einen Schritt ergänzen."""
         eng = self.eng
         self.planned_ts = ts
         self.pending, self.restores, self.rooms, self.props = [], [], {}, {}
@@ -254,7 +241,8 @@ class ControlLoop:
             return
         managed = [r.climate for r in eng.found.rooms if r.managed and not room_lead.valve_led(r)]
         lags = {c for c in managed if self._observe(c, targets.get(c))}
-        ctx = {c: self._context(c, desireds[c], targets.get(c), boosts, expired, c in lags) for c in managed}
+        ctx = {c: self._context(c, desireds[c], targets.get(c), boosts, expired, c in lags) for c in managed
+               if not self.state[c].get("contact_open") and not self.state[c].get("contact_write")}
         wants = self.guide.plan(ts, sample, rooms, ctx)
         for c in self.guide.dropped:  # Schritt wegen Hand (auch „aus“) verworfen: Bezug ist wieder das Wunschsoll
             st = self.state.setdefault(c, {})
@@ -267,14 +255,15 @@ class ControlLoop:
                 continue
             if not room.thermostat or room_lead.valve_led(room):  # 0.51: HeatPilot stellt die Öffnung (valve_pid) – kein Soll-Schreiben
                 continue
-            self._decide(room.climate, desireds[room.climate], targets.get(room.climate), boosts, expired, paused,
-                         ts, wants.get(room.climate), room.climate in lags)
+            c = room.climate
+            if not room_contacts.plan_temperature(self, room, desireds[c], targets.get(c), ts, paused, self.pending):
+                self._decide(c, desireds[c], targets.get(c), boosts, expired, paused, ts, wants.get(c), c in lags)
         self.state = {c: s for c, s in self.state.items() if c in self.rooms}
         self.store.put(KV_STATE, self.state)
         self._settle_problems()
 
     def _desireds(self, ts: int, sample: dict, rooms: list[tuple], managing: bool, paused: bool,
-                  boosts: dict) -> dict[str, Desired]:
+                  boosts: dict, only=None) -> dict[str, Desired]:
         """Wunschzustand je Raum und die Anzeige dazu (``self.rooms``)."""
         from .engine import local  # spät: engine importiert dieses Modul
 
@@ -298,6 +287,8 @@ class ControlLoop:
         first = override.apply(self, ts, first, presence, eng.found.rooms)  # 0.62: „nur jetzt“
         house_rh = mold.house(rooms)  # 0.75: Feuchte für Räume ohne eigenen Fühler
         for room in eng.found.rooms:
+            if only is not None and room.climate not in only:
+                continue
             reading = readings.get(room.climate)
             temp = reading[1] if reading else None
             model = eng.rooms.get(room.climate)
@@ -309,13 +300,16 @@ class ControlLoop:
                 d = d._replace(setpoint=_clamp(heatup.preheat_sp(d.setpoint, tn[0], temp), float(room.comfort), cfg))
             d = mold.step(st, float(room.comfort), d, reading, house_rh, t_out, ts)  # 0.75: Schimmelschutz
             d = room_modes.desired(st, d, ts)  # 0.72: eigenes Climate – Zeitplan, Manuell, Aus, Boost
-            hands = room.climate in boosts or bool(st.get("own")) or d.reason.startswith("nur jetzt")  # 0.74
-            heatup.track(st, d.phase, d.setpoint, d.until, temp, ts, vac, hands)
+            normal = d.setpoint
+            d = room_contacts.overlay(eng, room, st, d)
+            hands = room.climate in boosts or bool(st.get("own")) or d.reason.startswith("nur jetzt")
+            heatup.track(st, d.phase, d.setpoint, d.until, temp, ts, vac, hands or bool(st.get("contact_open")))
             desireds[room.climate] = d
             self.rooms[room.climate] = {
                 "managed": bool(room.managed), "phase": d.phase if managing else None,
                 "lead": room.lead if room_lead.valve_led(room) else "temp",
                 "desired": d.setpoint if managing else None, "reason": d.reason if managing else None,
+                "normal_desired": normal if managing else None,
                 "next_change": _iso(d.until) if managing else None,
                 "next_phase": (desired(room, d.until + timedelta(minutes=1), cfg, presence, model if ok else None,
                                        temp, t_out, t_out_at, None, shared, tn).phase if managing and d.until else None),
@@ -326,7 +320,8 @@ class ControlLoop:
                 "last_written": None, "errors": 0, "retry_at": None, "paused": paused and managing,
                 "valve": None, "valve_guided": False,  # 0.40: laufender Eingriff der Ventilführung, geführt?
             }
-        eng.heat_start = dhw_target.heat_start(desireds.values(), now)  # 0.68: Warmwasser nachts fertig davor
+        if only is None:
+            eng.heat_start = dhw_target.heat_start(desireds.values(), now)
         return desireds
 
     def _restores(self, ts: int, desireds: dict, managing: bool, paused: bool) -> set[str]:
@@ -435,7 +430,6 @@ class ControlLoop:
         """Räume, die die Ventilführung gerade führt – der Trockenlauf (``valve_dry.step``) rechnet sie nicht mit."""
         return set(self.guide.guided)
 
-    # ------------------------------------------------------------------ Meldungen (0.38)
     def _notifier(self):
         return getattr(self.eng, "notifier", None)
 
@@ -464,17 +458,21 @@ class ControlLoop:
             n.solved(NOTIFY_KEY + climate, f"{room.name if room else climate}: Thermostat nimmt das Soll wieder an")
 
     async def apply(self) -> None:
-        """Vorgemerkte Schreibvorgänge ausführen – nur über Control (erlaubte Dienste, gewählte Räume). Ein Schritt der
-        Ventilführung (0.40) geht in der Schrittweite des Thermostats hinaus, nur solange ihr Schalter wirkt; erst der
-        Erfolg macht ihn gültig (``Guide.wrote``)."""
+        """Über Control schreiben. Ein Schritt der Ventilführung gilt erst nach Erfolg (``Guide.wrote``)."""
         pending, restores, props = self.pending, self.restores, self.props
         self.pending, self.restores, self.props = [], [], {}
-        now = self.planned_ts or time.time()  # dieselbe Uhr wie plan()
+        await self.write(pending, restores, props, self.planned_ts or time.time())
+
+    async def write(self, pending, restores, props, now) -> None:
+        """Einen Regeltakt oder die geänderten Räume der Lüftungspause ausführen."""
         for climate, setpoint, reason in pending:
             if self.stopped or not self.eng.cfg.is_managing():  # inzwischen ersetzt bzw. Schalter beobachten
                 log.info("HeatPilot: Schreibvorgänge verworfen – Schleife ersetzt oder Steuerung aus")
                 break
             st, info = self.state.setdefault(climate, {}), self.rooms.get(climate, {})
+            opened = room_contacts.paused(self.eng, self.eng.found.room_of(climate))
+            if opened != bool(st.get("contact_open")) or (opened and setpoint != room_contacts.FROST_C):
+                continue  # Kontakt hat seit der Planung gewechselt. Der Live-Takt übernimmt.
             prop = props.get(climate)
             if prop is not None and prop["action"] != "zurück" and not self.eng.cfg.guides_valves():
                 continue  # Ventile führen inzwischen aus: keinen Schritt mehr schreiben
@@ -482,6 +480,7 @@ class ControlLoop:
                 await self.control.apply(climate, setpoint, reason, *(() if prop is None else (prop["step"],)))
                 st["last_written"], st["fails"], st["grace"] = setpoint, 0, GRACE_TICKS
                 st.pop("retry_at", None)
+                st.pop("contact_write", None)
                 if not self.stopped:  # sofort – ersetzt (main.build), füllt die alte Schleife den kv nicht wieder
                     self.store.put(KV_STATE, self.state)  # (die neue erkennt den Schritt an ``tried`` aus plan())
                 self.guide.wrote(climate, now, prop, save=not self.stopped)

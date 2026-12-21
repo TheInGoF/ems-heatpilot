@@ -38,7 +38,7 @@ import time
 import unicodedata
 
 from . import control as control_mod
-from . import heat_actions, mold, override, room_lead, room_modes
+from . import heat_actions, mold, override, room_contacts, room_lead, room_modes
 from .values import num
 
 log = logging.getLogger(__name__)
@@ -87,6 +87,7 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
         a, reading = st.get("attributes", {}), eng.room_reading(r)
         c = (loop.rooms if loop else {}).get(r.climate) or {}
         b, v = boosts.get(r.climate), vps.get(r.climate) or {}
+        airing = room_contacts.paused(eng, r)
         temp = reading[1] if reading else (None if getattr(r, "fixed", False) else a.get("current_temperature"))
         # 0.77.2: ohne Temperatur „unknown“ – einen leeren Zustand lehnt HA ab (HTTP 400, Arbeitszimmer 1259× bis 05.12.)
         out.append((names[r.climate], "unknown" if temp is None else temp, {
@@ -104,7 +105,8 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
             "managed": bool(r.managed), "lead": c.get("lead"), "phase": c.get("phase"), "desired": c.get("desired"),
             "next_change": c.get("next_change"), "next_phase": c.get("next_phase"), "ems": bool(r.ems),
             "managing": managing, "manual": bool(c.get("manual")), "manual_until": c.get("manual_until"),
-            "paused": bool(c.get("paused")), "reach_c": c.get("reach_c"), "preheat_flow": c.get("preheat_flow"),
+            "contact_paused": airing,
+            "paused": bool(c.get("paused")) or airing, "reach_c": c.get("reach_c"), "preheat_flow": c.get("preheat_flow"),
             "valve_want": v.get("want"), "valve_hold": bool(v.get("hold")), "own": c.get("own"),  # 0.72: eigenes Climate
             "boost": None if not b else {"temp": b["temp"], "until": int(b["end"]), "left_min": b["left_min"]},
         }))

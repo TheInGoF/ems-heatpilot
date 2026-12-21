@@ -89,6 +89,10 @@ def clean(value, resolve_device=None) -> list[dict]:
             raise ValueError("Bitte jedem Raum einen Namen geben")
         name, rid = item["name"].strip(), item.get("id")
         room = {"name": name, "managed": item.get("managed") is True}
+        if not isinstance(item.get("pause_on_open", False), bool):
+            raise ValueError(f"{name}: ungültiger Schalter für die Lüftungspause")
+        if item.get("pause_on_open"):
+            room["pause_on_open"] = True
         if rid is not None:
             if not isinstance(rid, str) or not ID.fullmatch(rid) or rid in ids:
                 raise ValueError(f"{name}: ungültige oder doppelte Raumkennung")
@@ -265,6 +269,7 @@ def fixed_room(entry: dict, by_id: dict, idx):
         room = Room(name, key, comfort=entry["comfort"])
     room.fixed, room.room_id = True, entry["id"]
     room.sensors = entry["sensors"]
+    room.pause_on_open = entry.get("pause_on_open") is True
     room.temperature_mode = entry.get("temperature_mode", "avg")
     room.temperature_sensor = entry.get("temperature_sensor")
     room.temperature_sources = entry.get("temperature_sources")

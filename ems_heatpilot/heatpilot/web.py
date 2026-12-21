@@ -51,7 +51,7 @@ from . import fixed_rooms, valve_device
 from .discovery import BOILER_ROLES, ROLE_LABELS, THERMOSTAT_ROLES, Registry, climate_info, is_air_conditioner
 from . import advice, certificate, control as control_mod, controlloop, diagnostics, live, preview, preview_log, readiness, web_guest
 from . import boiler_entity, boiler_rule, boiler_status, dhw_control, dhw_entity, entity_map, notify, valve_control
-from . import room_lead, room_modes
+from . import room_contacts, room_lead, room_modes
 from . import boiler_period, boiler_power, disinfect_entity, live_log, report, room_identity, savings_compare
 from . import habits, sensor_gone, web_adopt, web_restore, web_weather
 from . import card_bridge, diag_short, diag_zip, heat_actions, heat_stop, web_switch
@@ -163,7 +163,7 @@ def make_app(app) -> web.Application:
         roles = [{"role": r, "label": ROLE_LABELS.get(r, r), "group": "Kessel"} for r in BOILER_ROLES]
         roles += [{"role": r, "label": ROLE_LABELS.get(r, r), "group": "Regler"} for r in THERMOSTAT_ROLES]
         return json_response({
-            "settings": app.cfg.to_raw(),
+            "settings": app.cfg.to_raw(), "batteries": getattr(app.eng, "batteries", []),
             "room_layout": (None if room_identity.open_switches(app.eng.store)
                             else fixed_rooms.layout(app.cfg, app.eng.found)),
             "defaults": Config().to_raw(),
@@ -393,6 +393,8 @@ def make_app(app) -> web.Application:
                 "valve": reading[3] if reading else eng._val(r.heating_power),
                 "humidity": reading[4] if reading else a.get("current_humidity"),
                 "room_id": r.room_id, "thermostat": r.thermostat, "sensors": eng.room_sensors(r),
+                "contact_paused": room_contacts.paused(eng, r),
+                "batteries": [b for b in getattr(eng, "batteries", []) if r.climate in b["rooms"]],
                 "temperature_mode": r.temperature_mode, "temperature_sensor": r.temperature_sensor,
                 "temperature_sources": r.temperature_sources,
                 "modes": a.get("hvac_modes") or [], "boost": boosts.get(r.climate),

@@ -20,9 +20,9 @@ from __future__ import annotations
 
 import time
 
-from . import mold
+from . import mold, room_contacts
 
-FROST_C = 7.0
+FROST_C = room_contacts.FROST_C
 LABELS = {"aus": "Aus (Frostschutz)", "manuell": "Manuell", "boost": "Boost"}
 
 
@@ -45,7 +45,9 @@ def _set(app, climate: str, own: dict | None, now: float) -> None:
     info = loop.rooms.get(climate)
     if info is not None:  # Anzeige sofort (Knopf, Farbe), nicht erst nach dem nächsten Takt
         info["own"] = st.get("own")
-        info["desired"] = apply(dict(st), st.get("plan_sp", info.get("desired")), info.get("phase"), int(now))[0]
+        normal = apply(dict(st), st.get("plan_sp", info.get("desired")), info.get("phase"), int(now))[0]
+        info["normal_desired"] = normal
+        info["desired"] = FROST_C if st.get("contact_open") else normal
     ctl = getattr(app, "control", None)  # 0.73.3: ein alter Boost (Tado-Timer, lokal) hielt die Regelschleife an
     if ctl is not None and ctl.boosts.pop(climate, None) is not None:
         ctl._save()  # HeatPilots nächstes Soll löst auch den Timer am Thermostat ab
@@ -60,7 +62,7 @@ def _set(app, climate: str, own: dict | None, now: float) -> None:
 
 def _desired(app, climate: str) -> tuple[float | None, str | None]:
     info = (app.eng.control_loop.rooms if app.eng.control_loop is not None else {}).get(climate) or {}
-    return info.get("desired"), info.get("phase")
+    return info.get("normal_desired", info.get("desired")), info.get("phase")
 
 
 def take(app, action: str, body: dict, now: float | None = None) -> tuple[dict | None, list[str]]:
@@ -114,6 +116,8 @@ def planned(eng, climate: str, d, ts: int) -> float:
     wie in der Regelschleife); ändert den Zustand nicht."""
     st = (getattr(getattr(eng, "control_loop", None), "state", None) or {}).get(climate) or {}
     room = getattr(getattr(eng, "found", None), "room_of", lambda c: None)(climate)
+    if room_contacts.paused(eng, room):
+        return FROST_C
     d = mold.guard(st, None if room is None else float(room.comfort), d)
     return apply({"own": st.get("own")}, d.setpoint, d.phase, ts)[0]
 

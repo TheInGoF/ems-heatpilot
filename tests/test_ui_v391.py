@@ -277,12 +277,12 @@ def test_settings_split_into_general_and_entities():
     # 0.58: drei Seiten Räume, Kessel, Haus (Styleguide) – die Teile in ihrer Reihenfolge, „exp-“ = unter „Experte“
     assert 'emInit(EMAP);' in rs and '$("set-menu").innerHTML = setNav();' in rs and '$("set-body").innerHTML = datalists() +' in rs
     assert re.findall(r'part\("([\w-]+)"', rs) == ["haus", "raeume", "exp-haus", "raeume", "haus", "kessel", "kessel", "haus",
-                                                 "haus", "exp-haus"]
+                                                 "haus", "haus", "exp-haus"]
     assert 'SET_KEYS.map((k) => page(k, glance(k) + (P[k] || "") + mainGroups(k) + expert(k, P["exp-" + k]))).join("")' in rs
     assert "emSum();" in rs
     titles = re.findall(r'card\("([^"]+)"', rs)
     assert titles == ["Verbindung", "Haus", "Gas & Kosten", "Räume", "Personen", "Urlaub", "Warmwasser steuern", "Temperaturen",
-                      "Kesseldaten", "Kessel steuern", "Benachrichtigungen", "Karten für Home Assistant", "Erweitert"]  # Steuerung: controlCard
+                      "Kesseldaten", "Kessel steuern", "Benachrichtigungen", "Batterien", "Karten für Home Assistant", "Erweitert"]  # Steuerung: controlCard
     # „Allgemein“ ohne Entitätsfelder – höchstens ein Verweis
     for gone in ("Zuordnungen (Experten)", 'class="ov"', "outdoor-list", "power-list", "f-gas_sensor", "f-weather_entity",
                  "f-demand_sensor", "f-vacation_entity", "list=\"dl-any\"", "ROLES", "DISC."):

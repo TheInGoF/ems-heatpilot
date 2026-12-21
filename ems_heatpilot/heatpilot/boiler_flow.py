@@ -45,7 +45,7 @@ import math
 from dataclasses import dataclass, field
 
 from . import boiler_rule as br
-from . import balance_auto, boiler_power, boiler_stall, floor_limit, guards, preview, room_lead, valve_dry
+from . import balance_auto, boiler_power, boiler_stall, floor_limit, guards, preview, room_contacts, room_lead, valve_dry
 from .dhw_control import special_running
 
 NEW_ROOM_FLOW = 45        # 0.74: Raum ohne Raummodell wartet mit weit offenem Ventil – mindestens so viel Vorlauf
@@ -104,6 +104,8 @@ def _open(eng, readings: dict) -> list[str]:
     out = []
     for r in eng.found.rooms:
         _, temp, target, valve, _ = readings.get(r.climate, (None,) * 5)
+        if room_contacts.paused(eng, r) and (temp is None or temp >= room_contacts.FROST_C):
+            continue  # ein verzögert gemeldetes Ventil beim Lüften fordert keine Wärme an
         warm = _wish(eng, r) is not None and None not in (temp, target) and temp >= target
         if (valve or 0) > br.BOOST_VALVE_PCT and not warm:
             out.append(r.name)

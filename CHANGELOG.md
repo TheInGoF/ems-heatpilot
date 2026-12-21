@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.78.3
+- Unter **Einstellungen → Räume → Fenster und Türen** kannst du die Lüftungspause je Raum einschalten. Ein offener Kontakt genügt. Sobald alle wieder geschlossen melden, gilt das aktuelle Heizprogramm. Der Frostschutz bei 7 °C bleibt aktiv.
+- Unter **Heizen** siehst du die Lüftungspause und schwache Batterien im jeweiligen Raum. **Einstellungen → Haus → Batterien** zeigt die Batteriestände der eingebundenen Geräte.
+- HeatPilot warnt über die gewählten Benachrichtigungsziele bei höchstens 20 % oder wenn das Gerät selbst eine schwache Batterie meldet.
+
 ## 0.78.2
 - Für Durchschnitt, Minimum und Maximum kannst du im Raum die Temperaturfühler einzeln auswählen und auch die Istwerte mehrerer Heizkörperthermostate einbeziehen. Bestehende Räume behalten die Automatik.
 - Fenster- und Türkontakte haben eigene Einträge. Offene Kontakte erscheinen auf der Raumkachel.
