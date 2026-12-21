@@ -24,7 +24,7 @@ from __future__ import annotations
 import statistics
 import time
 
-from . import floor_limit
+from . import floor_limit, valve_since
 from .values import local
 
 DAYS = 7
@@ -44,11 +44,12 @@ def excess(store, since: int, skip=()) -> dict[str, dict[str, tuple[float, float
     weder zählen noch vergleichen (Fußbodenheizung)."""
     rows = store.query("SELECT r.ts, r.room, r.temp, r.valve, s.heating, s.dhw, s.flow FROM room_samples r "
                        "JOIN samples s ON s.ts = r.ts WHERE r.ts >= ? ORDER BY r.ts", (since,))
+    cut = valve_since.get(store)
     steps: list[tuple] = []  # (ts, {Raum: (Ist, Ventil)}, heizt)
     for r in rows:
         if not steps or steps[-1][0] != r["ts"]:
             steps.append((r["ts"], {}, bool(r["heating"]) and not r["dhw"] and r["flow"] is not None, r["flow"]))
-        if r["room"] not in skip:
+        if r["room"] not in skip and r["ts"] >= cut.get(r["room"], 0):
             steps[-1][1][r["room"]] = (r["temp"], r["valve"])
     acc: dict[str, dict[str, list[float]]] = {}
     for a, b in zip(steps, steps[1:]):

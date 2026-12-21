@@ -93,7 +93,7 @@ class Engine(SampleMixin, BoilerMixin, DhwMixin, LearnMixin, SummaryMixin):
         # Nicht für den Heizkreis von EMS-ESP – er ist kein Thermostat mit Ventil
         self.valves: dict[str, ValveModel] = {
             r.climate: ValveModel.from_dict(store.get(f"model.valve.{r.climate}"), valve_learn.binary_device(r))
-            for r in found.rooms if not r.ems}
+            for r in found.rooms if not r.ems and r.thermostat}
         # 0.45.1: beim Aufbau entfernte Sensoren (``sensor_gone``)
         self._dropped = {e for f in getattr(found, "sensors_gone", {}).values() for e in f.values()}
         self.vacation = Vacation(cfg.vacations, cfg.vacation_entity, cfg.vacation_arrival_time)
@@ -153,7 +153,7 @@ class Engine(SampleMixin, BoilerMixin, DhwMixin, LearnMixin, SummaryMixin):
         self.watchdog: dict = {}    # Wächter-Automationen in HA (watchdog.scan, main alle 10 min) – nur gelesen
         self.heartbeat_ts: float | None = None  # zuletzt gesetzter sensor.heatpilot_heartbeat (0.41)
         self._live_entities = {
-            *found.climate_ids(),
+            *found.climate_ids(), *(s["entity"] for r in found.rooms for s in r.sensors),
             *(found.boiler.get(k) for k in ("burner_on", "burner_power", "dhw_active", "min_period")),
             found.thermostat.get("hc_mode"),
         }
@@ -332,7 +332,7 @@ class Engine(SampleMixin, BoilerMixin, DhwMixin, LearnMixin, SummaryMixin):
         ts = now_ts or int(time.time())
         self.live.add(ts, sample, rooms)
         live_log.record(self.store, ts, sample, rooms, self.persons,  # 0.49.2: 48 h als CSV; Personen seit 0.68
-                        {r[0]: (self.states.get(r[0]) or {}).get("state") for r in rooms})  # Betriebsart seit 0.74
+                        {r[0]: (self.states.get(self.found.room_of(r[0]).thermostat) or {}).get("state") for r in rooms})  # Betriebsart seit 0.74
 
     # ------------------------------------------------------------------ Speichern
     def save(self) -> None:

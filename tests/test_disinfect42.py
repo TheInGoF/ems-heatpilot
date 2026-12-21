@@ -13,7 +13,7 @@ lesend.
 import asyncio
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -215,7 +215,7 @@ def test_failure_at_deadline_message_and_next_success_is_ok(tmp_path):
     assert eng.notifier.problem_state()["on"] and K_FAIL in eng.notifier.open_keys()
     assert actions(eng)[-1] == ACT_FAIL
     # kein neuer Versuch vor dem nächsten Termin; der nächste gelingt: „wieder in Ordnung“
-    t2 = t + 7 * 86400
+    t2 = ts_of(SUN + timedelta(weeks=1))
     for k in range(1, 300):
         if deadline + k * 1800 < t2:
             step(eng, dc, deadline + k * 1800)
@@ -317,7 +317,7 @@ def test_missed_termin_caught_up_within_12h_else_message(tmp_path):
     assert notes(ha) == ["Desinfektion So 17:30 verpasst – HeatPilot lief zum Termin nicht; nächster Termin "
                          "So 25.10. 17:30"]
     assert K_MISSED in eng.notifier.open_keys() and actions(eng) == [ACT_MISSED]
-    step(eng, dc, t + 7 * 86400)
+    step(eng, dc, ts_of(SUN + timedelta(weeks=1)))
     assert switches(ha) == [("turn_on", SW)]
 
 
@@ -330,9 +330,9 @@ def test_new_termin_or_first_start_does_not_fire_past_termin(tmp_path):
         step(eng, dc, t + 600 + k * 1800)
     assert switches(ha) == [] and notes(ha) == []
     eng.cfg.dhw_disinfect_time = datetime(2026, 1, 1, 18, 0).time()  # Termin geändert: ab jetzt
-    step(eng, dc, t + 7 * 86400)
+    step(eng, dc, ts_of(SUN + timedelta(weeks=1)))
     assert switches(ha) == []
-    step(eng, dc, t + 7 * 86400 + 1800)  # So 18:00
+    step(eng, dc, ts_of(SUN + timedelta(weeks=1)) + 1800)  # So 18:00
     assert switches(ha) == [("turn_on", SW)]
 
 

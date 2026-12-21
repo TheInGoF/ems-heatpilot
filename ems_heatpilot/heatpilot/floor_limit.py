@@ -118,7 +118,16 @@ def floor_rooms(cfg, rooms) -> list[FloorRoom]:
     entries = {r.get("climate"): r for r in getattr(cfg, "rooms", None) or [] if isinstance(r, dict)}
     legacy = set(getattr(cfg, "floor_heating_rooms", None) or [])
     out = []
+    fixed = {r["key"]: r for r in getattr(cfg, "fixed_rooms", None) or []}
     for room in rooms:
+        if room.climate in fixed:
+            entry = fixed[room.climate]
+            kind = _kind(entry, room.climate in legacy)
+            if kind:
+                out.append(FloorRoom(room.name, room.climate, kind, _valid_max(entry.get("floor_max_flow"))
+                                     or DEFAULT_MAX_FLOW, tuple((d["climate"], d.get("heating_power"))
+                                                                for d in room.devices)))
+            continue
         found = [(k, entries.get(c) or {}) for c in room.climates
                  if (k := _kind(entries.get(c), c in legacy))]
         if not found:

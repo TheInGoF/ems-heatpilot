@@ -71,6 +71,11 @@ def get(store) -> dict[str, dict]:
     return v if isinstance(v, dict) else {}
 
 
+def _current(room) -> set:
+    return {d.get("temp_sensor") for d in room.devices} | {
+        s["entity"] for s in room.sensors if s["kind"] == "temperature"}
+
+
 def put(store, room: str, stat: str | None, frm: str | None = None, how: str = "user",
         now_ts: int | None = None, found=None) -> dict | None:
     """Alias eines Raums setzen (``stat``) bzw. entfernen (``stat`` leer). Ersetzt bzw. entfernt das einen anderen
@@ -83,7 +88,7 @@ def put(store, room: str, stat: str | None, frm: str | None = None, how: str = "
     else:
         aliases.pop(room, None)
     store.put(KV, aliases)
-    current = {d.get("temp_sensor") for r in found.rooms for d in r.devices} if found is not None else set()
+    current = {sid for r in found.rooms for sid in _current(r)} if found is not None else set()
     if before and before != stat and before not in current:
         n = store.revert_t_in(before)
         if n:
@@ -118,14 +123,15 @@ def sources(store, found) -> list[tuple[str, str | None, str | None]]:
     out = []
     for r in found.rooms:
         alias = (aliases.get(r.climate) or {}).get("stat")
-        out.append((r.climate, r.temp_sensor, alias if alias and alias != r.temp_sensor else None))
+        sensor = next((s["entity"] for s in r.sensors if s["kind"] == "temperature"), r.temp_sensor)
+        out.append((r.climate, sensor, alias if alias and alias != sensor else None))
     return out
 
 
 def taken(store, found, room: str | None = None) -> set[str]:
     """Sensoren, die kein Alias von ``room`` sein können: aktuelle Temperatursensoren der Räume, Außenfühler,
     Aliasse anderer Räume, HeatPilots eigene Sensoren."""
-    ids = {d.get("temp_sensor") for r in found.rooms for d in r.devices} | set(found.outdoor)
+    ids = {sid for r in found.rooms for sid in _current(r)} | set(found.outdoor)
     ids |= {a.get("stat") for k, a in get(store).items() if k != room}
     return {i for i in ids if i}
 
@@ -226,7 +232,7 @@ def overview(store, found, states: dict, idx, stat_list, error: str | None = Non
 def owner(store, found, stat: str, room: str) -> str | None:
     """Wer ``stat`` schon nutzt (außer als Alias von ``room``): „der aktuelle Temperatursensor von Küche“ …"""
     for r in found.rooms:
-        if stat in {d.get("temp_sensor") for d in r.devices}:
+        if stat in _current(r):
             return f"der aktuelle Temperatursensor von {r.name}" if r.climate != room else \
                 "schon der aktuelle Temperatursensor dieses Raums"
     for key, a in get(store).items():

@@ -43,6 +43,8 @@ CHOICES = {
 def prepare(app, found, reg) -> list[dict]:
     """Beim Neuaufbau: fehlende Kennungen ergänzen (erster Start von 0.44, gespeichert nur mit eigenen Einstellungen),
     den Räumen ihre Kennung geben und Wechsel erkennen. Gibt die Umbenennungen durch HA zurück (``follow``)."""
+    if getattr(app.cfg, "fixed_rooms", None) is not None:
+        return []  # Gerätewechsel ändern den Messschlüssel nicht
     entries = room_ids.migrate(app.cfg.rooms)
     if entries is not None:
         app.cfg.rooms = entries

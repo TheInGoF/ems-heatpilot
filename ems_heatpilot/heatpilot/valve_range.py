@@ -14,6 +14,8 @@ Vorlauf: Wird ein Raum am Deckel nicht warm, ruht die Grenze, bis er es ist (``b
 
 from __future__ import annotations
 
+from . import valve_since
+
 DAYS = 14
 BINS = (20, 40, 60, 80, 100)
 WANT_K = 0.2
@@ -66,8 +68,9 @@ def full_at(r: dict[int, tuple[float, float]]) -> int | None:
 def update(bal: dict, notifier, rooms, store, now: int) -> None:
     """Grenzen der ventilgeführten Räume neu lernen (``bal["limit"]``), unplausibel kleine melden statt verwenden."""
     limits, found = bal.setdefault("limit", {}), {}
+    cuts = valve_since.get(store)
     for room in rooms:
-        pct = full_at(rates(store, room.climate, now - DAYS * 86400))
+        pct = full_at(rates(store, room.climate, max(now - DAYS * 86400, cuts.get(room.climate, 0))))
         if pct is None or pct >= 100:
             limits.pop(room.climate, None)
         elif pct < PLAUSIBLE_PCT:

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 # Rollen -> EMS-ESP-Namen und ihre Beschriftungen (seit 0.36.3 in ``discovery_roles``) – hier durchgereicht,
 # weil Module und Tests sie aus ``heatpilot.discovery`` holen
 from .discovery_roles import BOILER_ROLES, ROLE_LABELS, THERMOSTAT_ROLES  # noqa: F401
-from . import room_lead
+from . import fixed_rooms, room_lead
 from .ems_lock import EMS_CLIMATE, LOCK_TEXT, is_ems_climate
 
 log = logging.getLogger(__name__)
@@ -39,16 +39,15 @@ HEAT_MODES = {"tag", "day", "comfort", "heat", "heizen", "an", "on"}
 
 @dataclass
 class Room:
-    """Ein logischer Raum. ``climate`` ist sein Schlüssel (Raumregler, sonst erstes Gerät der Gruppe);
-    unter ihm laufen Messwerte und Modell. Weitere Geräte derselben Gruppe sind ``members``
-    (Mitläufer): ihre Messwerte fließen ins Mittel, sie werden nicht als eigener Raum gelernt."""
+    """Logischer Raum. ``climate`` ist der dauerhafte Schlüssel für Messwerte, Modelle und Bedienung.
+    In der alten Konfiguration war er zugleich das erste Gerät. Für HA immer ``thermostat``,
+    ``devices`` oder ``write_targets`` verwenden, nie den Schlüssel."""
 
     name: str
     climate: str
     heating_power: str | None = None  # Tado: Ventilöffnung / Heizleistung in %
     humidity: str | None = None
     temp_sensor: str | None = None  # für die Langzeitstatistik (climate hat keine)
-    # seit 0.34: Steuerung
     group: str | None = None          # Raumname der Gruppe (Einstellungen), None = eigener Raum
     controller: bool = False          # Schlüssel ist ein Wandthermostat: nur er wird gemessen und beschrieben
     managed: bool = False             # „macht mit“ – nur dann schreibt HeatPilot
@@ -56,8 +55,7 @@ class Room:
     platform: str | None = None       # Integration des Schlüssels laut Registry (tado, homekit_controller …)
     # Mitläufer: [{"climate", "heating_power", "humidity", "temp_sensor", "platform", "preset", "preset_max"}]
     members: list[dict] = field(default_factory=list)
-    # seit 0.35: Hydraulik – Voreinstellung am Ventilunterteil des Schlüssels (None = unbekannt) und Zahl der
-    # Stufen (None = unbekannt, 0 = kein Voreinstellventil); HA-Bereich und Gerät des Schlüssels
+    # Voreinstellung und Stufen (None unbekannt, 0 ohne Voreinstellventil)
     preset: int | None = None
     preset_max: int | None = None
     area: str | None = None
@@ -72,15 +70,26 @@ class Room:
     lead: str = "temp"
     valve_pos: str | None = None  # number-Entität der Ventilöffnung (0–100 %, z. B. Shelly BLU TRV)
 
+    fixed: bool = False
+    primary: str | None = None
+    sensors: list[dict] = field(default_factory=list)
+    since: int = 0  # HA-Historie dieser Zuordnung erst ab hier
+
+    @property
+    def thermostat(self) -> str | None:
+        return self.primary if self.fixed else self.climate
+
     @property
     def climates(self) -> list[str]:
         """Alle climate-Entitäten des Raums (Schlüssel zuerst)."""
-        return [self.climate, *(m["climate"] for m in self.members)]
+        return [self.thermostat, *(m["climate"] for m in self.members)] if self.thermostat else []
 
     @property
     def devices(self) -> list[dict]:
         """Schlüssel und Mitläufer in einheitlicher Form."""
-        head = {"climate": self.climate, "heating_power": self.heating_power, "humidity": self.humidity,
+        if not self.thermostat:
+            return []
+        head = {"climate": self.thermostat, "heating_power": self.heating_power, "humidity": self.humidity,
                 "temp_sensor": self.temp_sensor, "platform": self.platform, "valve_pos": self.valve_pos,
                 "preset": self.preset, "preset_max": self.preset_max}
         return [head, *self.members]
@@ -88,7 +97,7 @@ class Room:
     @property
     def write_targets(self) -> list[str]:
         """Wohin HeatPilot schreibt: nur der Raumregler, sonst alle Ventile des Raums."""
-        return [self.climate] if self.controller else self.climates
+        return self.climates[:1] if self.controller else self.climates
 
 
 @dataclass
@@ -172,8 +181,9 @@ class Discovered:
     def all_sensor_ids(self) -> list[str]:
         ids = list(self.boiler.values()) + list(self.thermostat.values()) + list(self.outdoor)
         for r in self.rooms:
+            ids.extend(s["entity"] for s in r.sensors)
             for d in r.devices:
-                ids += [x for x in (d.get("heating_power"), d.get("humidity"), d.get("temp_sensor")) if x]
+                ids += [x for x in (d.get("heating_power"), d.get("humidity"), d.get("temp_sensor"), d.get("valve_pos")) if x]
         if self.gas:
             ids.append(self.gas)
         if self.demand_sensor:
@@ -186,7 +196,10 @@ class Discovered:
         return [c for r in self.rooms for c in r.climates]
 
     def room_of(self, climate: str) -> "Room | None":
-        return next((r for r in self.rooms if climate in r.climates), None)
+        return next((r for r in self.rooms if r.climate == climate), None) or self.device_room(climate)
+
+    def device_room(self, entity: str) -> "Room | None":
+        return next((r for r in self.rooms if entity in r.climates), None)
 
     def as_dict(self, private: bool = True) -> dict:
         """``private=False``: ohne Standort (für Log und Diagnose-Datei)."""
@@ -485,13 +498,22 @@ def _lead(head: dict, platform: str | None) -> str:
     return head.get("lead") or "temp"
 
 
+def _rooms(d, ids, by_id, idx, cfg, all_rooms):
+    if getattr(cfg, "fixed_rooms", None) is not None:
+        d.rooms = [fixed_rooms.fixed_room(r, by_id, idx) for r in cfg.fixed_rooms]
+    elif cfg.rooms:
+        info = {r["climate"]: climate_info(r["climate"], idx, by_id) for r in cfg.rooms if r.get("climate")}
+        d.rooms = group_rooms(cfg.rooms, by_id, idx.entity, info)
+    else:
+        _discover_rooms(d, [e for e in ids if e not in set(cfg.hidden_rooms)], by_id, idx, all_rooms)  # 0.65
+
+
 def discover(states: list[dict], registry, cfg, all_rooms: bool = False) -> Discovered:
     """``registry``: ``Registry`` (Entitäten, Geräte, Bereiche) oder nur die Entitätenliste.
     ``all_rooms``: Vorschläge für die Einstellungen – jede climate-Entität mit Gerät (siehe ``_discover_rooms``)."""
     by_id = {s["entity_id"]: s for s in states}
     ids = list(by_id)
     idx = Registry.of(registry).lookup()
-    reg = idx.entity
     d = Discovered()
 
     for role, keys in BOILER_ROLES.items():
@@ -504,11 +526,7 @@ def discover(states: list[dict], registry, cfg, all_rooms: bool = False) -> Disc
         if hit:
             d.thermostat[role] = hit
 
-    if cfg.rooms:
-        info = {r["climate"]: climate_info(r["climate"], idx, by_id) for r in cfg.rooms if r.get("climate")}
-        d.rooms = group_rooms(cfg.rooms, by_id, reg, info)
-    else:
-        _discover_rooms(d, [e for e in ids if e not in set(cfg.hidden_rooms)], by_id, idx, all_rooms)  # 0.65
+    _rooms(d, ids, by_id, idx, cfg, all_rooms)
 
     all_persons = sorted(e for e in ids if e.startswith("person."))
     if cfg.persons:

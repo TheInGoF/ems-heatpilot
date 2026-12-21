@@ -744,6 +744,22 @@ details.ov-fold > .card { border: 0; padding: 0; margin: 8px 0 0; background: no
 .dev-card .muted { overflow-wrap: anywhere; }
 .dev-card.bad b { color: var(--err-text); }
 .dev-card.none b { color: var(--text-muted); font-weight: 500; }
+.fr-add { border-style: dashed; color: var(--series-1); justify-content: center; align-items: center; min-height: 84px; }
+.fr-room .fr-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin: var(--s2) 0; }
+.fr-line > div:first-child, .fr-line select { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.fr-line select.sel { font: inherit; font-size: var(--fs-text); padding: 6px 8px; }
+.fr-room .field input.r-floor-max { width: 76px; }
+.fr-room .field .r-floor-box { flex-wrap: wrap; }
+.fr-room .fr-box { padding: var(--s3); background: var(--surface-2); border-radius: var(--r); margin: var(--s2) 0; }
+.fr-room .fr-box .fr-line { margin: 0; }
+.fr-room .fr-box summary { color: var(--text-secondary); font-size: var(--fs-text); margin-top: var(--s2); }
+.fr-room .fr-title { font-weight: 600; margin-top: var(--s4); }
+.fr-room .fr-id { font-size: var(--fs-small); color: var(--text-secondary); overflow-wrap: anywhere; }
+.fr-room .fr-delete { margin-top: var(--s4); color: var(--err-text); }
+.fr-room .field { min-width: 0; }
+.fr-room .field select, .fr-room .field input:not([type=checkbox]) { min-width: 0; max-width: 100%; }
+.fr-room .field input[type=checkbox] { width: auto; }
+.fr-room .fr-note { margin: var(--s2) 0; color: var(--text-secondary); font-size: var(--fs-small); }
 .room-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; }
 .room-row .r-main { min-width: 0; }
 .room-row .r-main .hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1651,7 +1667,7 @@ function ovRoomsHtml(c, r, sum) {
 const OVB_LO = 15, OVB_HI = 25;
 function ovBarsHtml(j) {
   const pos = (t) => Math.min(100, Math.max(0, (t - OVB_LO) / (OVB_HI - OVB_LO) * 100)).toFixed(1);
-  return ctlRooms(j).filter((r) => r.temp !== null && r.temp !== undefined).map((r) => {
+  return (j?.rooms || []).filter((r) => !r.ems && r.temp !== null && r.temp !== undefined).map((r) => {
     const off = r.mode === "off", tgt = off || r.target === null || r.target === undefined ? null : r.target;
     const low = tgt !== null && r.temp < tgt - 0.3;
     return `<div class="ovb${!off && r.action === "heating" ? " heat" : ""}"><span class="ovb-n">${esc(shortName(r.name))}</span>` +
@@ -1912,7 +1928,8 @@ function heatMsg(html) {
 // Heizkreis von EMS-ESP (0.36.3, rooms[].ems): wird angezeigt, aber nie bedient – Boost, Zeitplan, Ausschalten,
 // Soll und Betriebsart lassen ihn aus (das Backend weist es ohnehin ab: EMS-ESP nur lesen)
 const EMS_LOCK = "Heizkreis von EMS-ESP – HeatPilot schreibt nicht an den Heizkreis";
-const ctlRooms = (j) => (j ? j.rooms.filter((r) => !r.ems) : []);
+const ctlRooms = (j) => (j ? j.rooms.filter((r) => !r.ems && r.thermostat !== null &&
+  ((r.lead !== "ventil" && r.platform !== "shelly") || (r.managed && j.control?.mode === "heatpilot"))) : []);
 function allRooms() { return ctlRooms(HEAT).map((r) => r.climate); }
 function renderHeat() {
   const j = HEAT; if (!j) return;
@@ -1971,6 +1988,7 @@ function tileSoll(r) {
   return r.mode === "off" ? null : r.target;
 }
 function roomState(r) {
+  if (r.thermostat === null) return "Ohne Thermostat";
   const c = r.control, t = fmt(r.target) + "°";
   if (r.ems) return `Nur Anzeige · ${t}`;  // Heizkreis von EMS-ESP (0.36.3)
   if (managing() && r.managed && c && c.own) return ownText(c.own);  // eigenes Climate (0.73)
@@ -1993,7 +2011,7 @@ function roomTile(r) {
   const s = fmt(r.temp), i = s.indexOf(",");
   const big = i < 0 ? `${s}<small>°</small>` : `${s.slice(0, i)}<small>${s.slice(i)}°</small>`;
   const hum = r.humidity !== null && r.humidity !== undefined ? `<span class="hum">${ICON.drop}${fmt(r.humidity, 0)} %</span>` : "<span></span>";
-  const right = r.boost ? `<span class="left">noch ${leftText(r.boost.left_min)}</span>` : off ? `<span class="pw">${ICON.off}</span>` : "";
+  const right = r.thermostat === null ? "" : r.boost ? `<span class="left">noch ${leftText(r.boost.left_min)}</span>` : off ? `<span class="pw">${ICON.off}</span>` : "";
   return `<button class="rtile soll${off ? " off" : ""}" style="--t-fg:${col.fg};--t-bg:${col.bg}" onclick="openDlg('room','${esc(r.climate)}')">` +
     `<div class="top">${hum}${right}</div>` +
     `<div><div class="big">${big}</div><h3>${esc(shortName(r.name))}</h3><div class="state">${roomState(r)}</div></div></button>`;
@@ -2076,6 +2094,12 @@ const ownLed = (r) => managing() && r.managed && r.control && r.control.phase;
 const ownMode = (r) => { const o = (r.control || {}).own; return !o ? "auto" : o.mode === "aus" ? "off" : "heat"; };
 function roomDlg(r) {
   if (!r) return "<h2>Raum</h2><p>Nicht mehr vorhanden.</p>";
+  const sensors = r.sensors?.length ? sensorList(r) : "";
+  if (r.thermostat === null || (!r.ems && (!r.managed || !managing()) && (r.lead === "ventil" || r.platform === "shelly"))) {
+    const hint = r.thermostat === null ? "Ohne Thermostat · nur Anzeige" : "Ventilsteuerung in diesem Raum inaktiv";
+    return `<h2>${esc(r.name)}</h2><p>${hint}</p>${sensors}` +
+      `<button type="button" class="link-row" id="dlg-history" onclick="closeDlg(); openOverview('raeume', '${esc(r.climate)}')">Raumverlauf<span aria-hidden="true">›</span></button>`;
+  }
   const own = ownLed(r), mode = own ? ownMode(r) : r.mode, soll = own ? tileSoll(r) : r.target;
   const off = mode === "off", modeName = { auto: "Zeitplan", heat: "Manuell", off: "Aus" };
   const modes = ["auto", "heat", "off"].filter((m) => own || !r.modes.length || r.modes.includes(m));
@@ -2092,7 +2116,7 @@ function roomDlg(r) {
     `<div class="seg seg-b modes" role="group" aria-label="Betriebsart">${modes.map((m) => `<button type="button"${mode === m ? ' class="on"' : ""} aria-pressed="${mode === m}" onclick="roomMode('${esc(r.climate)}','${m}')"${lock ? " disabled" : ""}>${modeName[m]}</button>`).join("")}</div>` +
     (r.boost ? `<p class="muted dlg-note">Boost läuft noch ${leftText(r.boost.left_min)}${r.boost.local ? " (lokal in HeatPilot)" : ""} – „Zeitplan“ beendet ihn sofort.</p>` : "") +
     (lock ? `<div class="ctl-info ems-lock" id="dlg-ems">${EMS_LOCK} – Soll und Betriebsart nur am Regler.</div>` : "") +
-    ctlInfo(r) +
+    sensors + ctlInfo(r) +
     `<button type="button" class="link-row" id="dlg-history" onclick="closeDlg(); openOverview('raeume', '${esc(r.climate)}')">Verlauf und Ventilverhalten<span aria-hidden="true">›</span></button>`;
 }
 // Was die Regelschleife mit dem Raum vorhat (nur bei „HeatPilot steuert“)
@@ -2102,7 +2126,8 @@ function ctlInfo(r) {
     ? `<details class="fold dlg-dev"><summary>Geräte <span class="muted">(${r.devices.length})</span></summary><div class="ctl-info">${r.devices.map((d) => `${esc(shortName(d.name))} ${fmt(d.temp)}°${d.controller ? " (Raumregler)" : ""}`).join(" · ")}</div></details>` : "";
   if (!managing()) return devices;
   if (r.ems) return devices;  // gesperrt – der Hinweis steht schon im Dialog
-  if (!r.managed || !c || !c.phase) return devices + `<div class="ctl-info">Macht nicht mit – HeatPilot schreibt hier nichts (Einstellungen → Räume → „macht mit“).</div>`;
+  if (r.managed && !c?.phase) return devices + '<div class="ctl-info">HeatPilot berechnet das Raumsoll beim nächsten Regeltakt.</div>';
+  if (!r.managed) return devices + `<div class="ctl-info">Macht nicht mit – HeatPilot schreibt hier nichts (Einstellungen → Räume → „macht mit“).</div>`;
   let h = `<div class="ctl-info">HeatPilot: <b>${PHASE[c.phase] || c.phase}</b> → Soll <b>${fmt(c.desired)} °C</b>${c.reason ? ` · ${esc(c.reason)}` : ""}`;
   if (c.next_change) h += `<br>nächste Änderung ${clock(c.next_change)}${c.next_phase ? " " + (PHASE[c.next_phase] || c.next_phase) : ""}`;
   if (c.valve) h += "<br>" + valveGuideLine(c.valve);  // Ventile führen (0.40): laufender Schritt, sonst nichts
@@ -4226,6 +4251,140 @@ function glanceCard(e, st) {
   return `<div class="dev-card${bad || (it && it.available === false) ? " bad" : ""}${it ? "" : " none"}"><span class="dev-n">${esc(e.label)}</span>` +
     `<b>${val}${more}</b><span class="muted">${it ? `<code class="eid" title="${esc(it.id)}">${esc(it.id)}</code>` : ""}</span></div>`;
 }
+// Feste Räume. SET.layout ist der Entwurf, bis Speichern alle Änderungen zusammen übernimmt.
+// Bei einem noch offenen Wechsel aus einer älteren Installation bleibt die bisherige Auswahl verfügbar.
+const SENSOR_LABELS = { temperature: "Temperatur", humidity: "Luftfeuchte", co2: "CO₂", air_quality: "Luftqualität", window: "Fensterkontakt" };
+const sensorValue = (kind, v, unit) => v == null || ["unavailable", "unknown"].includes(v) ? "nicht erreichbar"
+  : kind === "window" ? ({ on: "offen", off: "geschlossen" }[v] || v) : [v, unit].filter(Boolean).join(" ");
+function sensorList(r) {
+  return r.sensors.map((s) => `<div class="ctl-info">${SENSOR_LABELS[s.kind]} · ${esc(sensorValue(s.kind, s.value, s.unit))} <span class="muted">${esc(s.entity)}</span></div>`).join("");
+}
+function fixedTiles() {
+  const tiles = SET.layout.map((r, i) => {
+    const h = ((HEAT || {}).rooms || []).find((x) => x.climate === r.key) || {};
+    const count = r.devices.length, m = roomModel(r.key);
+    const head = r.devices.find((d) => d.controller) || r.devices[0];
+    const stage = !head ? null : head.valve_pos && (head.lead === "ventil" || ENT.find((e) => e.id === head.climate)?.platform === "shelly") ? 3
+      : ["tado", "homekit_controller"].includes(ENT.find((e) => e.id === head.climate)?.platform) ? 1 : 2;
+    const tags = [count ? count + (count === 1 ? " Thermostat" : " Thermostate") : "ohne Thermostat",
+      r.sensors.length ? r.sensors.length + (r.sensors.length === 1 ? " Sensor" : " Sensoren") : "",
+      stage ? STAGE_NAME[stage] : "", r.managed && count ? "macht mit" : "", m.text];
+    return `<button type="button" class="rt-tile" onclick="editRoom(${i})"><span class="rt-n">${esc(r.name || "Neuer Raum")}</span>` +
+      `<span class="rt-t">${h.temp == null ? "–" : fmt(h.temp) + "°"}${h.target == null ? "" : `<small> / ${fmt(h.target)}°</small>`}</span>` +
+      `<span class="rt-tags">${tags.filter(Boolean).map((tag) => `<span>${esc(tag)}</span>`).join("")}</span></button>`;
+  });
+  $("room-tiles").innerHTML = tiles.join("") + '<button type="button" class="rt-tile fr-add" onclick="newRoom()">+ Raum anlegen</button>';
+}
+function newRoom() {
+  SET.layout.push({ name: "", comfort: 21, devices: [], sensors: [], managed: false });
+  roomsDirty(); editRoom(SET.layout.length - 1); $("fr-name").focus();
+}
+function editRoom(i) {
+  ROOM_SEL = String(i); SET_SUB = "room";
+  drawRoom(); showSub(); scrollTo(0, 0);
+}
+function removeRoom() {
+  const r = SET.layout[ROOM_SEL];
+  if (r.id && !confirm(`Raum „${r.name}“ mit allen Zuordnungen entfernen? Für einen Gerätetausch genügt „Thermostat entfernen“. Die gespeicherten Messwerte bleiben erhalten.`)) return;
+  SET.layout.splice(Number(ROOM_SEL), 1); roomsDirty(); modeHint(); setBack();
+}
+function deviceOptions(kind) {
+  const assigned = new Set(SET.layout.flatMap((r) => r.devices.map((d) => d.climate)));
+  const sensors = new Set(SET.layout[ROOM_SEL].sensors.map((s) => s.entity));
+  const options = kind === "climate" ? climateEntities().filter((e) => !assigned.has(e.id) && !e.ems && !e.ac && (ROOM_SHOW_HIDDEN || !ROOM_HIDE.has(e.id)))
+    : ENT.filter((e) => !sensors.has(e.id) && e.sensor_kinds?.includes(kind));
+  const match = (e) => ({ temperature: isTemp(e), humidity: e.device_class === "humidity" || e.unit === "%",
+    window: ["window", "opening", "door"].includes(e.device_class), co2: e.device_class === "carbon_dioxide" || e.unit === "ppm",
+    air_quality: ["aqi", "pm25", "pm10", "volatile_organic_compounds"].includes(e.device_class) }[kind]);
+  if (kind !== "climate") options.sort((a, b) => Number(match(b)) - Number(match(a)) || a.name.localeCompare(b.name, "de"));
+  return `<option value="">${options.length ? "Gerät auswählen …" : "Keine freien Geräte"}</option>` +
+    options.map((e) => `<option value="${esc(e.id)}">${esc([e.area, e.name, e.id].filter(Boolean).join(" · "))}</option>`).join("");
+}
+function addDevice(kind) {
+  const r = SET.layout[ROOM_SEL], id = $(kind === "climate" ? "fr-climate" : "fr-sensor").value;
+  if (!id) return;
+  if (kind === "climate") {
+    const e = ENT.find((x) => x.id === id);
+    ROOM_HIDE.delete(id);
+    r.devices.push({ climate: id, heating_power: sibling(e, "heating_power"), temperature: sibling(e, "temperature"),
+      humidity: sibling(e, "humidity"), controller: false, lead: "temp" });
+  } else r.sensors.push({ kind, entity: id });
+  roomChanged();
+}
+function removeDevice(group, i) {
+  const r = SET.layout[ROOM_SEL], d = r[group][i];
+  if (group === "devices") {
+    // Fremde Raumfühler aus älteren Einstellungen bleiben auch ohne das Thermostat zugeordnet.
+    const stat = ENT.find((e) => e.id === d.climate);
+    for (const kind of ["temperature", "humidity"]) {
+      const entity = d[kind], sensor = ENT.find((e) => e.id === entity);
+      if (sensor && sensor.device_id && stat?.device_id && sensor.device_id !== stat.device_id &&
+          !r.sensors.some((s) => s.entity === entity)) r.sensors.push({ kind, entity });
+    }
+  }
+  r[group].splice(i, 1); roomChanged();
+}
+function roomChanged() {
+  roomsDirty(); drawRoom(); roomTiles(); modeHint(); showSub();
+}
+function fixedInput(el) {
+  const r = SET.layout[ROOM_SEL];
+  if (!r) return;
+  const obj = el.dataset.device == null ? r : r.devices[Number(el.dataset.device)];
+  if (el.dataset.field) obj[el.dataset.field] = el.type === "checkbox" ? el.checked : el.value;
+  if (el.matches(".r-floor,.r-floor-max")) {
+    r.floor_type = $("room-table").querySelector(".r-floor").value;
+    r.floor_max_flow = floorOf($("room-table")).floor_max_flow;
+  }
+  if (el.dataset.field === "controller" && el.checked) {
+    r.devices.forEach((d) => { if (d !== obj) d.controller = false; });
+    for (const c of $("room-table").querySelectorAll('[data-field="controller"]')) if (c !== el) c.checked = false;
+  }
+  if (el.id === "fr-name") $("set-title").textContent = el.value || "Neuer Raum";
+  if (el.dataset.field === "managed") modeHint();
+}
+function attachedThermostat(d, i) {
+  const e = ENT.find((x) => x.id === d.climate), shelly = e?.platform === "shelly";
+  const attr = (k) => `data-device="${i}" data-field="${k}"`;
+  const input = (k, label, list, hint = "") => field(label, `<input ${attr(k)} value="${esc(d[k])}" aria-label="${esc(label)}" ${list ? `list="dl-${list}"` : 'type="number" min="0" max="12"'}>`, hint);
+  const title = e?.name || d.climate, offline = !e || ["unknown", "unavailable"].includes(e.state);
+  return `<div class="fr-box"><div class="fr-line"><div><b>${esc(title)}</b><div class="fr-id">${esc(d.climate)}${offline ? " · nicht erreichbar" : ""}</div></div>` +
+    `<button class="btn small" onclick="removeDevice('devices',${i})">Thermostat entfernen</button></div>` +
+    (e?.ems ? `<p class="ems-lock">${EMS_LOCK}</p>` : "") +
+    `<details${shelly || d.lead === "ventil" ? " open" : ""}><summary>Regelung und Gerätesensoren</summary><div class="form-grid room-grid">` +
+    field("Führung", shelly ? "Shelly · nur Ventilstellung" : `<select ${attr("lead")}><option value="temp">Solltemperatur</option><option value="ventil"${d.lead === "ventil" ? " selected" : ""}>Ventilstellung</option></select>`) +
+    input("valve_pos", "Ventilstellung (0–100 %)", "valvepos", "Für die Ventilsteuerung die number-Entität der Ventilöffnung wählen.") +
+    field("Raumregler", `<label><input type="checkbox" ${attr("controller")}${d.controller ? " checked" : ""}> allein messen und steuern</label>`) +
+    input("heating_power", "Ventil / Heizleistung", "sensor") + input("temperature", "Gerätetemperatur (Statistik)", "temp") +
+    input("humidity", "Gerätefeuchte", "sensor") + input("preset", "Voreinstellung") + input("preset_max", "Stufen (0 = ohne)") +
+    "</div></details></div>";
+}
+function drawRoom() {
+  const r = SET.layout[ROOM_SEL], ems = r.devices.some((d) => ENT.find((e) => e.id === d.climate)?.ems);
+  const sensors = r.sensors.map((s, i) => {
+    const e = ENT.find((x) => x.id === s.entity);
+    return `<div class="fr-box"><div class="fr-line"><div><b>${SENSOR_LABELS[s.kind]} · ${esc(sensorValue(s.kind, e?.state, e?.unit))}</b>` +
+      `<div class="fr-id">${esc(s.entity)}</div></div><button class="btn small" onclick="removeDevice('sensors',${i})">Sensor entfernen</button></div></div>`;
+  });
+  $("room-table").innerHTML = `<div class="fr-room"><div class="form-grid">` +
+    field("Raumname", `<input id="fr-name" data-field="name" aria-label="Raumname" value="${esc(r.name)}" placeholder="z. B. Wohnzimmer">`) +
+    field("Komfort (°C)", `<input type="number" data-field="comfort" aria-label="Komfort" min="5" max="25" step="0.5" value="${esc(r.comfort)}">`) +
+    field("Steuerung", `<label><input type="checkbox" data-field="managed"${r.managed ? " checked" : ""}${ems ? " disabled" : ""}> macht mit</label>`,
+      ems ? EMS_LOCK : "Wirkt nur mit Thermostat und „HeatPilot steuert“.") +
+    field("Fußboden", floorCell(r.key, r)) + "</div>" +
+    `<div class="fr-title">Thermostate</div><p class="fr-note">Beim Wechsel bleiben Raumwerte, Einstellungen und Raummodell erhalten. Das Ventil lernt neu.</p>` +
+    (r.devices.length ? r.devices.map(attachedThermostat).join("") : '<p class="muted">Ohne Thermostat wird hier nur gemessen.</p>') +
+    `<div class="fr-line"><select class="sel" id="fr-climate" aria-label="Thermostat">${deviceOptions("climate")}</select><button class="btn" onclick="addDevice('climate')">Thermostat hinzufügen</button></div>` +
+    (ROOM_HIDE.size ? `<button class="lnk" onclick="ROOM_SHOW_HIDDEN=!ROOM_SHOW_HIDDEN; drawRoom()">Ausgeblendete Thermostate ${ROOM_SHOW_HIDDEN ? "verbergen" : "anzeigen"}</button>` : "") +
+    (r.devices.length > 1 ? '<p class="fr-note">Mit Raumregler steuert HeatPilot nur dieses Gerät. Ohne Raumregler erhalten alle Thermostate dasselbe Soll. Für direkte Ventilsteuerung bitte einen Raumregler wählen.</p>' : "") +
+    `<div class="fr-title">Raumsensoren</div><p class="fr-note">Temperatur und Feuchte haben Vorrang vor den Werten am Heizkörper. Weitere Sensoren dienen zur Anzeige.</p>` +
+    sensors.join("") + `<div class="fr-line"><select class="sel" id="fr-kind" aria-label="Sensortyp" onchange="$('fr-sensor').innerHTML=deviceOptions(this.value)">` +
+    Object.entries(SENSOR_LABELS).map(([k, label]) => `<option value="${k}">${label}</option>`).join("") +
+    `</select><select class="sel" id="fr-sensor" aria-label="Sensor">${deviceOptions("temperature")}</select><button class="btn" onclick="addDevice($('fr-kind').value)">Sensor hinzufügen</button></div>` +
+    (r.devices.length ? `<div class="r-relearn" data-climate="${esc(r.key)}">${relearnHtml(r.key)}</div>` : "") +
+    '<button class="btn small fr-delete" onclick="removeRoom()">Raum entfernen</button></div>';
+}
+
 // 0.60: Einstellungen → Räume als Kacheln (Konzeptpapier, Abschnitt 5) – je Raum Name, Ist/Soll, Stufe und was
 // fehlt; ein Klick öffnet darunter die Raumansicht: die Geräte als Karten (Wert, Verbindung) und die Einstellungen
 let ROOM_SEL = null, ROOM_HIDE = new Set(), ROOM_SHOW_HIDDEN = false;  // 0.65: ausgeblendet (kein Raum)
@@ -4237,6 +4396,7 @@ function roomStage(tr) {
 }
 function roomTiles() {
   const box = $("room-tiles"); if (!box) return;
+  if (SET?.layout) return fixedTiles();
   const all = [...document.querySelectorAll("#room-table .room")];
   const rows = all.filter((tr) => ROOM_SHOW_HIDDEN || !ROOM_HIDE.has(tr.dataset.climate)), nh = all.length - all.filter((tr) => !ROOM_HIDE.has(tr.dataset.climate)).length;
   if (!rows.some((tr) => tr.dataset.climate === ROOM_SEL)) ROOM_SEL = null;
@@ -4436,7 +4596,7 @@ function powerRef(power, powerEx, missing, act = []) {
 function modeHint() {
   const m = document.querySelector('input[name="control_mode"]:checked'), box = $("mode-hint");
   if (!box) return;
-  const managed = [...document.querySelectorAll(".room")].filter((tr) => tr.querySelector(".r-on").checked && tr.querySelector(".r-managed").checked).length;
+  const managed = SET.layout ? SET.layout.filter((r) => r.managed && r.devices.length).length : [...document.querySelectorAll(".room")].filter((tr) => tr.querySelector(".r-on").checked && tr.querySelector(".r-managed").checked).length;
   if ($("mode-warn")) $("mode-warn").hidden = !(m && m.value === "heatpilot");  // Warnhinweis nur, wenn er gilt (0.43)
   box.textContent = m && m.value === "heatpilot"
     ? `HeatPilot schreibt nur in Räume mit Häkchen „macht mit“ (zurzeit ${managed}), nur Solltemperaturen zwischen 5 und 25 °C. Boost, Soll und Betriebsart von Hand gelten bis zum nächsten Wechsel. Am Kessel ändert dieser Schalter nichts – Vorlauf und Heizbetrieb (Einstellungen → Kessel über HeatPilot) und das Warmwasser-Soll (Einstellungen → Kessel) haben eigene Schalter.`
@@ -5961,8 +6121,9 @@ const PAGE_GROUPS = { raeume: ["raeume"], kessel: ["kessel_hp", "warmwasser", "k
   haus: ["personen", "benachrichtigungen", "aussen", "gas", "strom"] };
 const EM_PAGE_OF = Object.fromEntries(Object.entries(PAGE_GROUPS).flatMap(([p, gs]) => gs.map((g) => [g, p])));
 function setInfo(k) {
-  const s = SET || {}, rooms = s.rooms || [];
+  const s = SET || {}, rooms = s.layout || s.rooms || [];
   if (k === "raeume") {
+    if (!rooms.length && s.layout) return "Keine Räume";
     if (!rooms.length) { const a = ((SUG || {}).auto_rooms || []).length; return a ? `${a} ${a === 1 ? "Raum" : "Räume"} · automatisch` : "automatisch"; }
     return `${rooms.length} ${rooms.length === 1 ? "Raum" : "Räume"} · ${s.control_mode === "heatpilot" ? "HeatPilot steuert" : "Beobachten"}`;
   }
@@ -6035,7 +6196,7 @@ function showSub() {
   pg.classList.toggle("sub-room", sub === "room");
   pg.classList.toggle("sub-rooms-tools", !!rooms && sub === rooms.dataset.sec);
   const page = (SET_PAGES.find((x) => x[0] === SET_PAGE) || [, "Einstellungen"])[1], cur = sub && sub !== "room" && pg.querySelector(`:scope > [data-sec="${sub}"]`);
-  const roomName = sub === "room" && ROOM_SEL && document.querySelector(`#room-table .room.sel .r-name`);
+  const roomName = sub === "room" && ROOM_SEL && ($("fr-name") || document.querySelector(`#room-table .room.sel .r-name`));
   if ($("set-title")) $("set-title").textContent = cur ? secTitle(cur) : roomName ? (roomName.value || roomName.placeholder) : page;
   if ($("set-back")) { $("set-back").textContent = `‹ ${sub ? page : "Einstellungen"}`; $("set-back").classList.toggle("sub-back", !!sub); }
 }
@@ -6232,6 +6393,12 @@ function emGo(group) {
 }
 function emRoom(climate) {
   openSettings("raeume");
+  if (SET.layout) {
+    let index = SET.layout.findIndex((r) => r.key === climate);
+    if (index < 0) index = SET.layout.findIndex((r) => r.devices.some((d) => d.climate === climate));
+    if (index >= 0) editRoom(index);
+    return;
+  }
   const tr = document.querySelector(`.room[data-climate="${climate}"]`); if (!tr) return;
   tr.querySelector("details.room-more").open = true;
   tr.scrollIntoView({ block: "center" });
@@ -6284,16 +6451,17 @@ function renderSettings() {
       ${field("Arbeitspreis (€/kWh)", num("f-gas_price_eur_per_kwh", s.gas_price_eur_per_kwh))}
       ${field("Grundpreis (€/Jahr)", num("f-gas_base_fee_eur_per_year", s.gas_base_fee_eur_per_year))}
     </div><p class="muted" id="kwh-hint"></p>`)) +
-    part("raeume", card("Räume", `${more("Häkchen = HeatPilot lernt den Raum. „Macht mit“ = HeatPilot darf das Soll schreiben, tagsüber mit der Komforttemperatur.", `Nur Räume mit „macht mit“ schreibt HeatPilot bei „HeatPilot steuert“. Was kein Raum ist (z. B. Klimaanlage im Auto, Heizkreis des Reglers, Warmwasser), einfach abwählen – es fließt dann in keine Auswertung ein. Der <b>Anzeigename</b> ist nur für HeatPilot – in Home Assistant bleibt alles, wie es ist (z. B. „Wohnzimmer Heizung“, damit Siri Licht und Heizung unterscheidet).
+    part("raeume", card("Räume", `${s.layout ? more("Zum Wechseln eines Geräts den Raum direkt auswählen.", "Räume bleiben auch ohne Geräte erhalten. Hier kannst du bei Bedarf Messwerte aus älteren Versionen zuordnen oder wiederherstellen.") : more("Häkchen = HeatPilot lernt den Raum. „Macht mit“ = HeatPilot darf das Soll schreiben, tagsüber mit der Komforttemperatur.", `Nur Räume mit „macht mit“ schreibt HeatPilot bei „HeatPilot steuert“. Was kein Raum ist (z. B. Klimaanlage im Auto, Heizkreis des Reglers, Warmwasser), einfach abwählen – es fließt dann in keine Auswertung ein. Der <b>Anzeigename</b> ist nur für HeatPilot – in Home Assistant bleibt alles, wie es ist (z. B. „Wohnzimmer Heizung“, damit Siri Licht und Heizung unterscheidet).
       <b>„macht mit“</b>: nur diese Räume schreibt HeatPilot bei „HeatPilot steuert“ – mit der <b>Komforttemperatur</b> als Soll am Tag (Startwert: aktuelles Soll des Thermostats, sonst 21 °C). <b>Raum</b>: gleicher Name = derselbe Raum, z. B. zwei Heizkörper im Wohnzimmer – gemessen wird dann das Mittel, geschrieben auf alle; <b>Raumregler</b>: ein Wandthermostat, das allein misst und allein beschrieben wird (bei Wandthermostaten als Vorschlag angehakt). <b>Fußboden</b>: Fußbodenheizung im Raum und wie sie angeschlossen ist – <b>mit Mischer</b> (er regelt die Temperatur selbst, keine Grenze), <b>mit RTL-Ventil</b> (am Anfang fließt der volle Vorlauf hinein, es öffnet, sobald der Rücklauf kalt ist: der <b>höchste Vorlauf</b> gilt immer) oder <b>direkt am Kessel</b> (der höchste Vorlauf gilt immer; leer = ${FLOOR_MAX.def} °C). HeatPilot plant nie einen Vorlauf darüber; der Heizkörper im Raum gilt als Boost.
       Unter jeder Entität stehen <b>Bereich</b> und <b>Gerät</b> aus Home Assistant; ein leeres Feld „Raum“ zeigt den Bereich als Platzhalter, „Bereiche übernehmen“ trägt ihn ein – Gespeichertes bleibt. Sensoren des Geräts (Temperatur, Feuchte, Heizleistung) sind vorbelegt.
       <b>Voreinstellung</b> und <b>Stufen</b>: die Zahl am Ventilunterteil (Durchflussbegrenzer), z. B. 5 von 6 – leer = unbekannt, Stufen 0 = kein Voreinstellventil. Damit nennt der hydraulische Abgleich konkrete Stufen und rechnet die Wirkung auf die anderen Räume; bei mehreren Geräten in einem Raum gilt der Wert des <b>Schlüsselgeräts</b> (Raumregler, sonst das erste), weitere Ventile dürfen eigene Werte haben.`)}
       <div id="room-switch"></div><div id="room-restore"></div><div id="room-adopt"></div>
       <details class="adopt alias" id="alias-box" ontoggle="aliasToggle(this)"${ALIAS_OPEN ? " open" : ""}><summary>Alter Temperatursensor je Raum <span class="muted">– Innentemperatur vor einem Wechsel der Thermostate</span></summary><div id="alias-body"></div></details>
       <p class="job-msg" id="rooms-job">${jobHtml(JOB)}</p>
-      ${ENT.some((e) => e.id.startsWith("climate.") && e.area) ? `<div class="row" style="margin:0 0 8px"><button class="btn small" onclick="applyAreas()">Bereiche übernehmen</button><span class="muted">füllt leere Raum-Felder mit dem Bereich aus Home Assistant</span></div>` : ""}
+      ${ENT.some((e) => e.id.startsWith("climate.") && e.area) && !s.layout ? `<div class="row" style="margin:0 0 8px"><button class="btn small" onclick="applyAreas()">Bereiche übernehmen</button><span class="muted">füllt leere Raum-Felder mit dem Bereich aus Home Assistant</span></div>` : ""}
       <div class="rt-grid" id="room-tiles"></div>
-      <div class="room-list" id="room-table" oninput="roomsDirty(); roomTiles()" onchange="roomsDirty(); roomTiles()">${roomRows()}</div>`, true, "em-g-raeume")) +
+      ${s.layout ? '<div class="room-list" id="room-table"></div>' :
+        `<div class="room-list" id="room-table" oninput="roomsDirty(); roomTiles()" onchange="roomsDirty(); roomTiles()">${roomRows()}</div>`}`, true, "em-g-raeume")) +
     part("exp-haus", sugBtn("Gaszähler, Wetter und Außenfühler auf Automatik")) +
     part("raeume", controlCard(s)) +
     part("haus", card("Personen", emr("persons"), true, "em-g-personen") +
@@ -6329,6 +6497,19 @@ function renderSettings() {
   $("set-body").oninput = $("set-body").onchange = () => setDirty();  // Speicherleiste erst bei Änderungen (0.43)
   const upd = () => { const v = parseFloat($("f-gas_calorific_value").value) * parseFloat($("f-gas_z_number").value); $("kwh-hint").textContent = isFinite(v) ? `1 m³ Gas = ${fmt(v, 2)} kWh` : ""; };
   $("f-gas_calorific_value").oninput = upd; $("f-gas_z_number").oninput = upd; upd();
+  if (s.layout) {
+    const table = $("room-table");
+    table.oninput = table.onchange = (event) => {
+      if (!event.target.matches("[data-field],.r-floor,.r-floor-max")) {
+        event.stopPropagation();  // erst „Hinzufügen“ ändert den Raum
+        return;
+      }
+      fixedInput(event.target); roomsDirty(); roomTiles();
+    };
+    if (SET_SUB === "room") {
+      if (s.layout[ROOM_SEL]) drawRoom(); else SET_SUB = null;
+    }
+  }
   modeHint(); disinfectSync();
   dhwModeHint(); notifySync(); dhwScroll();  // 0.38: Hinweis zum Schalter, Testknopf, Sprung aus Heizen/Übersicht
   boilerModeHint(); boilerScroll();  // 0.41: Kessel über HeatPilot
@@ -6388,21 +6569,24 @@ function collect() {
   if ($("f-valve_control")) out.valve_control = $("f-valve_control").checked;  // Ventile führen (0.40)
   // Personen (seit 0.39.1 unter „Entitäten“): nur, wenn die Tabelle gezeichnet ist – sonst bleibt das Gespeicherte
   if ($("em-persons")) out.persons = [...document.querySelectorAll("tr.person")].filter((tr) => tr.querySelector(".p-on").checked).map((tr) => tr.dataset.id);
-  out.rooms = []; out.floor_heating_rooms = [];
-  for (const tr of document.querySelectorAll(".room")) {
-    if (!tr.querySelector(".r-on").checked) continue;
-    const c = tr.dataset.climate, fl = floorOf(tr);
-    const rid = ((SET.rooms || []).find((r) => r.climate === c) || {}).id;  // 0.44: feste Raumkennung, unverändert
-    out.rooms.push({ ...(rid ? { id: rid } : {}), climate: c, name: tr.querySelector(".r-name").value.trim(), heating_power: tr.querySelector(".r-valve").value.trim(),
-                     temperature: tr.querySelector(".r-temp").value.trim(), humidity: tr.querySelector(".r-hum").value.trim(),
-                     lead: tr.querySelector(".r-lead").value, valve_pos: tr.querySelector(".r-valvepos").value.trim(),
-                     group: tr.querySelector(".r-group").value.trim(), controller: tr.querySelector(".r-controller").checked,
-                     managed: managedOf(tr, c), comfort: tr.querySelector(".r-comfort").value.trim(),
-                     // Hydraulik (0.35): leer = unbekannt (wird nicht gespeichert), Stufen 0 = kein Voreinstellventil
-                     preset: tr.querySelector(".r-preset").value.trim(), preset_max: tr.querySelector(".r-preset-max").value.trim(),
-                     // Fußboden (0.39.1): Anschluss und höchster Vorlauf; floor_heating_rooms = alle Räume mit Fußboden
-                     floor_type: fl.floor_type, floor_max_flow: fl.floor_max_flow });
-    if (fl.floor) out.floor_heating_rooms.push(c);
+  if (SET?.layout) out.fixed_rooms = SET.layout;
+  else {
+    out.rooms = []; out.floor_heating_rooms = [];
+    for (const tr of document.querySelectorAll(".room")) {
+      if (!tr.querySelector(".r-on").checked) continue;
+      const c = tr.dataset.climate, fl = floorOf(tr);
+      const rid = ((SET.rooms || []).find((r) => r.climate === c) || {}).id;  // 0.44: feste Raumkennung, unverändert
+      out.rooms.push({ ...(rid ? { id: rid } : {}), climate: c, name: tr.querySelector(".r-name").value.trim(), heating_power: tr.querySelector(".r-valve").value.trim(),
+                       temperature: tr.querySelector(".r-temp").value.trim(), humidity: tr.querySelector(".r-hum").value.trim(),
+                       lead: tr.querySelector(".r-lead").value, valve_pos: tr.querySelector(".r-valvepos").value.trim(),
+                       group: tr.querySelector(".r-group").value.trim(), controller: tr.querySelector(".r-controller").checked,
+                       managed: managedOf(tr, c), comfort: tr.querySelector(".r-comfort").value.trim(),
+                       // Hydraulik (0.35): leer = unbekannt (wird nicht gespeichert), Stufen 0 = kein Voreinstellventil
+                       preset: tr.querySelector(".r-preset").value.trim(), preset_max: tr.querySelector(".r-preset-max").value.trim(),
+                       // Fußboden (0.39.1): Anschluss und höchster Vorlauf; floor_heating_rooms = alle Räume mit Fußboden
+                       floor_type: fl.floor_type, floor_max_flow: fl.floor_max_flow });
+      if (fl.floor) out.floor_heating_rooms.push(c);
+    }
   }
   out.vacations = [...document.querySelectorAll(".vac")].map((r) => {
     const g = (c) => r.querySelector(c).value;
@@ -6529,7 +6713,7 @@ async function loadSettings() {
   ENT = await getJSON("api/entities");
   try { EMAP = await getJSON("api/entity_map"); if (EMAP.starting) EMAP = null; }  // Seite „Entitäten“ (0.39.1)
   catch (e) { EMAP = { error: e.message || String(e) }; }
-  SET = j.settings; SUG = j.suggested; SCHED = j.schedule;
+  SET = j.settings; SET.layout = j.room_layout; SUG = j.suggested; SCHED = j.schedule;
   DEF = j.defaults || {}; CT = j.climate_targets || {}; CTRL = j.control || {}; BAL = j.balance || {};
   SLEEP = j.sleep || null;  // Nachtzeiten aus dem Stromverbrauch (0.36)
   VFOUND = j.valve_found || {};  // 0.45: genutzt, zum Speichern angeboten (0.45.1: nur, solange es sie gibt)

@@ -106,7 +106,7 @@ def test_low_pressure(tmp_path):
     assert bh.K_LOW not in notifier.open_keys() and len(events(store, "low")) == 1
 
 
-def test_loss_rate_from_rest_pressure(tmp_path):
+def test_loss_rate_from_rest_pressure(tmp_path, monkeypatch):
     eng, store, notifier, health = make(tmp_path, sys_press=1.4)
     now = T0 + 5 * 86400
     for i in range(0, 5 * 24 * 12):                   # 5 Tage alle 5 min, Pumpe nachts aus
@@ -118,6 +118,7 @@ def test_loss_rate_from_rest_pressure(tmp_path):
     loss = health.state["loss"]
     assert 0.04 <= loss["per_day"] <= 0.08 and loss["warn"] and loss["days_to_low"] > 0
     assert "verliert Wasser" in notifier.open_keys()[bh.K_LOSS]
+    monkeypatch.setattr(bh.time, "time", lambda: now)  # 30 Tage ab dem simulierten Messende
     report = bh.report(eng, days=30)
     assert report["stunden"]["spalten"][0] == "ts" and len(report["stunden"]["zeilen"]) >= 100
     rows = []

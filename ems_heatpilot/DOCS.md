@@ -66,38 +66,10 @@ Inhalts. Die Inhalte von „Allgemein“:
   meldet der Kessel erst nach dem ersten Brennerstart bzw. der ersten Warmwasserladung.
   Seit 0.36.1 fragt HeatPilot außerdem beim Start und dann stündlich die Kesselsteuerungen ab
   (ebenfalls nur lesen) – siehe [Bereit für die Steuerung?](#bereit-für-die-steuerung)
-- **Räume** (seit 0.60 als **Kacheln**): je Raum Name, Ist/Soll und eine Qualitätsanzeige – Thermostatstufe
-  (Stufe 1 indirekt über das Soll wie tado, träge; Stufe 2 Soll direkt; Stufe 3 Ventil direkt), Raumfühler
-  vorhanden, Lernfortschritt des Raummodells; gelb, wo sich Nachrüsten oder Warten lohnt. Ein Klick öffnet darunter
-  die **Raumansicht**: oben die Geräte als Karten (Thermostat mit Ist, Soll und Ventil, Raumfühler, Feuchte,
-  Ventil/Heizleistung, Ventilstellung – „nicht erreichbar“ rot, ein fehlender Raumfühler als dringende Empfehlung),
-  darunter die Einstellungen des Raums. Je Raum (Thermostate mit Quelle/Integration): Häkchen, Name,
-  **„macht mit“** und **Komforttemperatur** (für „HeatPilot steuert“), **Raum** und
-  **Raumregler** (mehrere Thermostate als ein Raum), [Fußbodenheizung](#fußbodenheizung-je-raum) mit
-  Anschluss und höchstem Vorlauf, **Voreinstellung**
-  und **Stufen** des Ventils (für den hydraulischen Abgleich), optionale
-  Ventil-/Temperatur-/Feuchtesensoren. Unter jeder Entität stehen **Bereich** und
-  **Gerät** aus Home Assistant (z. B. „Bereich: Wohnzimmer · Gerät: tado Smart Radiator
-  Thermostat VA… (SRT01)“), die Zeilen sind nach Bereich und Name sortiert. Vorschläge
-  füllen nur leere Felder: der Bereich als Raum (bei gespeicherten Räumen nur als
-  Platzhalter – „Bereiche übernehmen“ trägt ihn ein), die Sensoren des Geräts als
-  Temperatur/Feuchte/Ventil, das Raumregler-Häkchen bei Wandthermostaten (Modell
-  ST01/RU0x bzw. „Smart Thermostat“ ohne „Radiator“, als „Vorschlag“ markiert).
-  Gespeichertes wird nie überschrieben. Automatisch gewählt
-  werden Tado-Räume (Tado-Cloud, sonst die HomeKit-Ventile der Tado-Bridge – dasselbe Ventil nie
-  doppelt über beide Wege; ohne Cloud heißen zwei Ventile im selben Bereich „Wohnzimmer VA1“ und
-  „Wohnzimmer VA2“, bis sie als ein Raum gespeichert sind); was kein Raum ist
-  (Klimaanlage im Auto, Heizkreis, Warmwasser),
-  bleibt abgewählt bzw. lässt sich abwählen. Seit 0.65 lässt sich, was kein Raum ist, in der Raumansicht mit
-  **„Ausblenden – kein Raum“** dauerhaft ausblenden (`hidden_rooms`): Die Kachel verschwindet, die Erkennung übergeht
-  die Entität auch nach Updates und neuer Suche; „x ausgeblendet – zeigen“ unter den Kacheln holt sie zum Wieder-
-  einblenden zurück. Klimaanlagen (Betriebsarten Kühlen, Trocknen, Lüften oder Heizen/Kühlen)
-  schlägt HeatPilot seit 0.59.1 nie als Raum vor – auch nicht von Tado. Abgewählt bleibt abgewählt: Sind Räume
-  gespeichert, gilt nur diese Liste, auch nach Updates oder wenn Home Assistant neue Thermostate meldet. Beim Heizkreis von EMS-ESP ist „macht mit“ gesperrt
-  (siehe [Räume und Geräte](#räume-und-geräte)). Ändern sich die Sensoren eines Raums oder kommt ein Raum
-  hinzu, liest HeatPilot die Historie automatisch neu ein (dauert einige Minuten). Beim
-  Speichern mehrerer Geräte in einem Raum sagt HeatPilot, welches das Schlüsselgerät ist
-  (Raumregler, sonst das erste)
+- **Räume** zeigt eine Kachel pro Raum. Öffne eine vorhandene Kachel oder wähle **+ Raum anlegen**.
+  Name, Komforttemperatur, „macht mit“ und die Grenzen der Fußbodenheizung gelten für den Raum.
+  Thermostate und Raumsensoren kannst du einzeln hinzufügen und entfernen. Die Änderungen werden
+  mit **Speichern** wirksam. [So wechselst du das Thermostat im Wohnzimmer.](#thermostat-wechseln)
 - **Personen** (seit 0.39.1 unter Entitäten → Personen & Urlaub): alle `person.*` mit Häkchen. Automatisch gewählt werden nur Personen
   mit Home-Assistant-Benutzer und Gerät. Fahrzeuge, die als Person angelegt sind
   (Bild, Abwesenheiten, aber kein Benutzer), sind als „Fahrzeug oder Gerät?“
@@ -171,10 +143,8 @@ nur der Vorlauf-Auswertung und der Live-Anzeige. Liefert EMS-ESP einen Kessel- o
 nicht – außer beim **Außenfühler am Kessel**: Den Wert direkt von EMS-ESP zeigt die Seite nur an, als
 Außentemperatur dient er nicht (dafür eine Entität wählen, einen Außenfühler oder das Wetter).
 
-**Räume** zeigt je Raum Thermostat, Temperatur-, Feuchte- und Ventilsensor mit Status; geändert wird in der
-Räume-Tabelle unter „Allgemein“ („in der Räume-Tabelle ändern“ springt hin), weil dort auch Name, Raum, Komfort,
-Fußboden und Voreinstellung stehen. Ein leeres Sensorfeld nutzt HeatPilot nicht – der Sensor am Gerät steht dann als
-Vorschlag dabei. **Personen** sind eine Liste mit Häkchen (nur Name und Zustand, keine Koordinaten),
+**Räume** zeigt die Geräte und Sensoren mit ihrem Status. Die Zuordnung änderst du unter
+**Einstellungen → Räume** auf der Kachel des betreffenden Raums. **Personen** sind eine Liste mit Häkchen (nur Name und Zustand, keine Koordinaten),
 **Benachrichtigungen** die Ziele mit „Testnachricht senden“.
 
 **Gespeichert** wird mit „Speichern“ wie alle Einstellungen (`POST api/settings`) – es gibt keine zweite
@@ -712,23 +682,22 @@ Raum- und Ventilmodell“. Siehe [Ventile führen](#ventile-führen).
 
 ### Räume und Geräte
 
-- Je Raum: **„macht mit“** (nur dann wird geschrieben) und die **Komforttemperatur**
-  (Startwert beim Anlegen: aktuelles Soll des Thermostats, sonst 21 °C; 5–25 °C, halbe Grad).
-- Mehrere Thermostate in einem Zimmer: gleicher Name im Feld **Raum** = derselbe Raum.
-  Gibt es einen **Raumregler** (Wandthermostat), misst und schreibt HeatPilot nur ihn; sonst
-  gilt das Mittel aller Geräte als Raumtemperatur und geschrieben wird auf alle Ventile.
-  Gelernt wird der Raum unter seinem Schlüsselgerät (Raumregler, sonst das erste Gerät);
-  auch Voreinstellung und Stufen des Raums sind die des Schlüsselgeräts. Nach dem Speichern
-  nennt die Oberfläche das Schlüsselgerät jeder Gruppe.
-  Bestehende Einstellungen ohne „Raum“ bleiben wie bisher: jedes Thermostat ein Raum.
+- **„macht mit“** gibt einen Raum für die automatische Steuerung frei. Die **Komforttemperatur** steht bei
+  neuen Räumen auf 21 °C und lässt sich in halben Grad von 5–25 °C einstellen.
+- Mehrere Thermostate im selben Zimmer fügst du direkt demselben Raum hinzu. Bei Solltemperaturführung
+  erhalten alle das gleiche Soll. Mit einem **Raumregler** (z. B. Wandthermostat) schreibt HeatPilot nur
+  auf dieses Gerät. Bei direkter Ventilsteuerung mit mehreren Geräten wählst du einen alleinigen Raumregler.
+  Voreinstellung und Stufen des Raums sind die des Schlüsselgeräts (Raumregler oder erstes Thermostat).
+- Ein separater Temperaturfühler bestimmt die Raumtemperatur. Fehlt ein gültiger Wert, verwendet HeatPilot
+  den Raumregler oder das Mittel der Thermostate. Ein Raum ohne Thermostat kann weiter Messwerte liefern.
 - Die Tado-Bridge über HomeKit (`homekit_controller`) kennt nur „aus“ und „heizen“, keinen
   Zeitplan und keinen Timer. Vor dem ersten Schreiben stellt HeatPilot deshalb die
   Betriebsart auf „heizen“. Räume der Tado-Cloud-Integration behalten Timer und Zeitplan.
 - Der Vorlauf am Regler (EMS-ESP) bleibt außen vor: EMS-ESP wird weiterhin nur gelesen.
   Den Heizkreis von EMS-ESP (`climate.…_thermostat_hc1`) erkennt HeatPilot seit 0.36.3 am Gerät in
   Home Assistant: „EMS-ESP“ in Hersteller, Name oder Modell, Hersteller „proddy“ oder angebunden über
-  das EMS-ESP-Gateway; nur wenn Home Assistant kein Gerät kennt, am Namen – und nur bei MQTT. Er steht
-  in der Raum-Tabelle, weil dort alle climate-Entitäten stehen, wird aber nicht vorgeschlagen, und
+  das EMS-ESP-Gateway; nur wenn Home Assistant kein Gerät kennt, am Namen – und nur bei MQTT. Ein bereits zugeordneter
+  Heizkreis bleibt sichtbar. Für neue Zuordnungen wird er ausgeblendet und
   „macht mit“ ist gesperrt („Heizkreis von EMS-ESP – HeatPilot schreibt nicht an den Heizkreis“). Ein
   früher gespeichertes „macht mit“ gilt nicht (Warnung im Protokoll), und jeder Schreibversuch auf ihn –
   Knopfdruck im Reiter „Heizen“ oder Regelschleife – wird hart abgewiesen. Im Reiter „Heizen“ steht er nur
@@ -1726,24 +1695,27 @@ Neustart von Home Assistant bis zum nächsten Takt (max. 5 min) „unbekannt“.
 
 ## Räume
 
-Im Reiter Einstellungen → **Räume** stehen alle Thermostate (climate-Entitäten)
-als Tabelle. Häkchen = Raum wird gelernt. Je Raum optional: eigener Name,
-„macht mit“ und Komforttemperatur (für „HeatPilot steuert“), Raum und Raumregler
-(mehrere Thermostate als ein Raum, siehe „Steuerung“), Fußbodenheizung (Anschluss und höchster
-Vorlauf, siehe [Fußbodenheizung je Raum](#fußbodenheizung-je-raum)), Voreinstellung und Stufen des
-Ventils (siehe „Hydraulischer Abgleich“), Ventil-/Heizleistungs-Sensor (%),
-Temperatursensor (für die Langzeitstatistik) und Feuchtesensor. Unter jeder Entität
-stehen Bereich und Gerät aus Home Assistant; die Tabelle ist nach Bereich und Name
-sortiert. Seit 0.51 je Raum dazu die **Führung**: „Temperatur“ (Standard – HeatPilot schreibt das Soll ans
-Thermostat) oder „ventilgeführt“ – dann stellt HeatPilot die **Ventilöffnung in Prozent selbst**, über die
-number-Entität im Feld **Ventilstellung** (z. B. Shelly BLU TRV, 0–100 %). Siehe
-[Ventilgeführte Räume](#ventilgeführte-räume-seit-051). Ohne Angaben schlägt die automatische Erkennung die Tado-Räume samt
-Sensoren vor – für jedes Thermostat mit Gerät in Home Assistant (Tado-Cloud, HomeKit,
-andere): Name und Raum aus dem Bereich, Temperatur/Feuchte/Heizleistung aus den
-Sensoren desselben Geräts, Raumregler bei Wandthermostaten. Vorschläge füllen nur
-leere Felder („Bereiche übernehmen“ trägt den Bereich in leere Raum-Felder ein);
-„macht mit“ setzt nie ein Vorschlag, nur du. Was je Raum gilt und was fehlt, zeigt auch Einstellungen → Haus → Experte →
-Räume.
+**Einstellungen → Räume** ist der Ausgangspunkt für alle Geräte eines Zimmers. Bei der Ersteinrichtung
+schlägt HeatPilot erkannte Tado-Räume vor. Prüfe die Kacheln vor dem ersten Speichern. Dabei übernimmt
+HeatPilot die bisherigen Räume und Gruppen als feste Liste. Auch eine gespeicherte leere Liste bleibt leer.
+Neue Geräte erscheinen in der Auswahl und du bestimmst, in welchen Raum sie gehören.
+
+1. Wähle eine Kachel oder **+ Raum anlegen**, gib einen Namen ein und prüfe Komforttemperatur und
+   [Fußbodenheizung](#fußbodenheizung-je-raum). Du kannst einen Raum auch ohne Geräte speichern.
+2. Unter **Thermostate** wählst du eine `climate`-Entität und dann **Thermostat hinzufügen**.
+   Unter **Regelung und Gerätesensoren** findest du die Ventilstellung, die Voreinstellung am Heizkörper
+   und die zum Gerät gehörenden Sensoren. Ein Thermostat kann nur einem Raum zugeordnet sein.
+3. Unter **Raumsensoren** wählst du Typ und Entität und klickst auf **Sensor hinzufügen**. Wiederhole
+   das für jeden weiteren Sensor. Temperatur (°C) und Luftfeuchte (%) stammen bevorzugt von diesen
+   Fühlern. Bei mehreren gültigen Werten gleichen Typs zählt das Mittel. CO₂, Luftqualität und
+   Fensterkontakte zeigen den aktuellen Zustand unter **Heizen** und lösen keine Heizbefehle aus.
+4. Klicke auf **Speichern**. Mit **Sensor entfernen** oder **Thermostat entfernen** löst du nur die
+   jeweilige Zuordnung. **Raum entfernen** nimmt den gesamten Raum aus der aktiven Liste.
+
+Bei einem aus einer älteren Version noch offenen Wechsel erscheint zunächst die frühere Tabelle.
+Sie zeigte etwa „Bereich: Wohnzimmer · Gerät: tado Smart Radiator Thermostat VA… (SRT01)“,
+„Bereiche übernehmen“ und das Raumregler-Häkchen bei Wandthermostaten als Vorschlag.
+Gespeichertes wird nie überschrieben, wenn du dort die Vorschläge aktualisierst.
 
 Ist der Regler abgebaut („Regler ist abgebaut“ angehakt, oder EMS-ESP meldet kein Gerät „thermostat“), stehen
 seine Werte auf Einstellungen → Haus → Experte und in Diagnose → Alle Sensoren als „Regler abgebaut – nicht gebraucht“ und
@@ -1825,16 +1797,14 @@ Vorheizen) kommt weiter aus der Steuerung; neu ist nur das Stellglied:
 
 ## Räume wechseln (z. B. Tado-Cloud → HomeKit)
 
-Messwerte und Modelle eines Raums hängen an seinem Schlüssel – der climate-Entität seines Thermostats. Wechselt die
-Integration (Tado-Cloud → HomeKit, Thermostat neu gekoppelt oder getauscht), hat derselbe Raum eine neue Entität: Raum-
-und Ventilmodell begännen von vorn, die Messwerte der alten Entität lägen ohne Raum in der Datenbank, und der neue
-Temperatursensor hat in Home Assistant erst wenige Tage Langzeitstatistik. Seit 0.42.1 geht dabei nichts mehr
-verloren:
+Ab 0.78 bleiben Messwerte und Modelle beim Raum. Für den normalen Wechsel folge der
+[Anleitung zum Thermostatwechsel](#thermostat-wechseln). Der Raum behält seinen internen
+Datenschlüssel, auch wenn dieser in der Diagnose noch wie die alte `climate`-Entität aussieht.
+Die Steuerung verwendet die aktuell zugeordneten Geräte.
 
-- **Raumwechsel speichern** holt nur die Historie der neuen bzw. geänderten Räume aus Home Assistant nach (Temperatur,
-  Soll, Ventil, Feuchte – ein schon gespeicherter Messpunkt bleibt, wie er ist) und lernt dann aus den gespeicherten
-  Daten neu. Die Langzeitstatistik wird dafür nicht neu gelesen, nichts wird gelöscht. Nur geänderte
-  Leistungssensoren lesen die Historie wie bisher ganz neu ein (zusammenführend, siehe nächster Punkt).
+Bei alten Installationen können noch Daten unter mehreren Schlüsseln liegen. Dafür bleiben die
+Möglichkeiten zur Übernahme und Wiederherstellung erhalten.
+
 - **Die eigene Datenbank ist die Wahrheit (seit 0.44):** Liest HeatPilot aus Home Assistant (erster Start,
   „Lücken aus Home Assistant füllen“, Historie neuer Räume, „Hausdaten wiederherstellen“, Langzeitstatistik), löscht
   und überschreibt das nichts Eigenes. Ein gespeicherter Messpunkt, Raum- und Personenwert bleibt, wie er ist; Home
@@ -1843,13 +1813,8 @@ verloren:
   Außentemperatur, ihren Gaswert und ihre Anteile, wenn die neue Quelle dazu nichts hat, und eine gespeicherte
   Innentemperatur immer. Warmwasser- und Personenmodelle bleiben beim Lückenfüllen stehen; Haus-, Raum- und
   Ventilmodelle lernen neu.
-- **Thermostat gewechselt (seit 0.44):** Jeder Raum hat eine feste Kennung (Feld `id` am Raum-Eintrag, beim ersten
-  Start ergänzt). Bekommt ein Raum ein anderes Schlüsselgerät (Tado-Cloud → HomeKit, neues Thermostat), fragt
-  HeatPilot unter Räume: **gleiches Thermostat, neue Anbindung** (alle Daten und Gelerntes ziehen um), **anderes
-  Thermostat** (Raumwerte ziehen um, das Ventil lernt ab dem Wechsel neu) oder **alles neu lernen** (nichts zieht um,
-  die alten Werte bleiben „ohne Raum“ und lassen sich später übernehmen). Bis zur Wahl misst der Raum normal weiter.
-  Benennt Home Assistant nur die Entität um (dasselbe Gerät), zieht alles ohne Rückfrage um. „Ventil neu lernen“
-  verlernt jederzeit nur das Ventil eines Raums; gelöscht wird dabei nichts, das Verlernte steht im Protokoll.
+- **Offener Wechsel aus älteren Versionen** wird einmalig unter **Räume** abgeschlossen.
+  Die Möglichkeiten stehen unter [Thermostat wechseln](#thermostat-wechseln).
 - **Innentemperatur aus einem Teil der Räume:** Fehlt einer Stunde ein Raum (sein neuer Sensor hat noch keine
   Statistik, für ihn gibt es keinen alten Sensor, das Thermostat meldete nichts), wäre das Mittel der übrigen um ihren
   Abstand zum Hausmittel verschoben – zwei Räume mit ±1,5 K ergäben 1,5 K zu warm, das Hausmodell läge weit daneben.
@@ -1936,7 +1901,9 @@ plausiblem Hausmodell – die Karte steht immer da. Plausibel ist ein Raummodell
 Heizkörpern zwischen 0,3 und 6 liegt (seit 0.46.5, vorher 3 – große Heizkörper bei kleiner Heizlast), bei Räumen mit
 Fußbodenheizung (seit 0.45) ebenfalls zwischen 0,3 und 6 – große Heizfläche, niedriger Vorlauf.
 
-**Heizleistung vom alten Thermostat** (seit 0.45): Hat ein Raum an keinem Gerät einen Ventil-/Heizleistungssensor
+**Heizleistung vom alten Thermostat** (seit 0.45) betrifft die frühere Raumverwaltung.
+Bei festen Räumen legst du die Heizleistung am Gerät selbst fest. Vor der Umstellung gilt noch Folgendes.
+Hat ein Raum an keinem Gerät einen Ventil-/Heizleistungssensor
 (z. B. HomeKit), sucht HeatPilot die Heizleistung in % am alten Gerät des Raums – am alten Thermostat aus „Gelerntes
 übernehmen“ bzw. Thermostatwechsel, am Gerät des alten Temperatursensors, sonst genau ein Tado-Heizleistungssensor im
 gleichen Bereich bzw. mit passendem Namen. Läuft die alte Integration weiter, nutzt HeatPilot ihn zur Laufzeit wie einen
@@ -1948,11 +1915,23 @@ Er hilft nur, solange es die alte Integration gibt; was HeatPilot von ihm gelese
 
 ### Thermostat wechseln
 
-Seit 0.44 hat jeder Raum eine feste Kennung. Meldet sich ein Raum mit einem anderen Thermostat (andere climate-Entität:
-Tado-Cloud → HomeKit, neu gekoppeltes Zigbee-Thermostat, getauschtes Gerät), steht unter Einstellungen → **Räume** oben
-ein Hinweis „… : anderes Thermostat erkannt“ mit dem bisherigen und dem neuen Thermostat und drei Knöpfen; Übersicht →
-Status zeigt so lange die Zeile „Thermostat gewechselt: … – wartet auf deine Wahl“. Nach dem Speichern der Einstellungen
-öffnet ein erkannter Wechsel die Seite von selbst.
+**Beispiel für einen Wechsel von Tado auf Shelly TRV im Wohnzimmer**
+
+1. Öffne **Einstellungen → Räume → Wohnzimmer**. Klicke beim Tado auf **Thermostat entfernen**.
+   Falls das Shelly noch nicht eingerichtet ist, kannst du jetzt speichern und später weitermachen.
+2. Wähle das Shelly TRV und klicke auf **Thermostat hinzufügen**. Damit HeatPilot es steuern kann,
+   wähle unter **Ventilstellung (0–100 %)** die `number`-Entität der Ventilöffnung dieses Shelly.
+3. Prüfe **„macht mit“**, die Raumsensoren und die Voreinstellung und klicke auf **Speichern**.
+   HeatPilot steuert das Shelly über die Ventilöffnung. Für die automatische Regelung muss auch
+   **HeatPilot steuert** aktiv sein.
+
+Die gespeicherten Temperaturen, Sollwerte, Feuchtewerte und Fremdwärme-Ereignisse bleiben beim Wohnzimmer.
+Das Raummodell, die Komforttemperatur, die Fußbodengrenzen und separat hinzugefügte Sensoren bleiben erhalten.
+Das neue Ventil lernt ab dem Wechsel. Frühere Messwerte des neuen Geräts werden dem Wohnzimmer nicht
+rückwirkend zugerechnet. Ein eigener Raum für das Ersatzgerät und eine Übertragung entfallen.
+
+**Falls noch ein Wechsel aus der bisherigen Raumverwaltung offen ist**, wähle einmalig eine der folgenden
+Optionen und lade die Einstellungen neu.
 
 - **Gleiches Thermostat, neue Anbindung** – dasselbe Gerät, nur anders eingebunden: alle Messwerte und Gelerntes ziehen
   um, Raum- und Ventilmodell rechnet HeatPilot daraus neu (dauert etwas, die Seite zeigt den Fortschritt).
@@ -1962,8 +1941,7 @@ Status zeigt so lange die Zeile „Thermostat gewechselt: … – wartet auf dei
 - **Alles neu lernen** – nichts zieht um; die alten Werte bleiben unter „Gespeicherte Daten ohne Raum“ und lassen sich
   später noch übernehmen.
 
-Jede Wahl kommt erst nach einer Rückfrage; bis dahin misst der Raum normal weiter. Benennt Home Assistant nur die
-Entität um (gleiches Gerät laut Registry), zieht alles ohne Rückfrage um. Unter „Einzelheiten“ jedes Raums verlernt
+Bis zur Bestätigung misst der Raum normal weiter. In der Raumansicht verlernt
 **„Ventil neu lernen“** jederzeit nur das Ventil (z. B. nach Tausch des Ventilkopfs): Messwerte und Raummodell bleiben,
 das Ventil lernt ab jetzt. Alle Wechsel und was verlernt wurde stehen unter Räume im aufklappbaren Protokoll.
 

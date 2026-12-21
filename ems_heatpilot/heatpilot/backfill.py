@@ -100,6 +100,11 @@ async def backfill_statistics(ha: HAClient, eng: Engine, days: int) -> int:
     temp_ids = sorted({i for _, cur, alias in sources for i in (cur, alias) if i})
     stats = await ha.statistics([f.gas, *f.outdoor, *temp_ids], start, end) or {}
 
+    # Auch in der Langzeitstatistik darf ein versetzter Fühler keine frühere Raumbelegung ergänzen.
+    since = {r.climate: r.since for r in f.rooms if r.since}
+    for key, sensor, _ in sources:
+        if key in since and sensor in stats:
+            stats[sensor] = [v for v in stats[sensor] if _ts(v["start"]) >= since[key]]
     gas_change = _by_hour(stats, f.gas, "change")
     if not gas_change:
         sums = sorted(_by_hour(stats, f.gas, "sum").items())
@@ -204,6 +209,11 @@ def _room_row(reader: _RoomReader, room, ts: int, spikes, key: str) -> tuple | N
             plausibility.in_range("humidity", hum))
 
 
+def _indoor_sensors(rooms) -> set[str]:
+    return ({s["entity"] for r in rooms for s in r.sensors if s["kind"] in ("temperature", "humidity")}
+            | {d[k] for r in rooms for d in r.devices for k in ("heating_power", "humidity", "valve_pos") if d.get(k)})
+
+
 async def backfill_rooms(ha: HAClient, eng: Engine, rooms: list, days: int, key_of: dict | None = None,
                          span: dict | None = None) -> int:
     """Raumwechsel (seit 0.42.1): nur die HA-Historie der Geräte dieser Räume nachholen – Temperatur, Soll, Ventil
@@ -219,7 +229,7 @@ async def backfill_rooms(ha: HAClient, eng: Engine, rooms: list, days: int, key_
     end_ts = int(time.time())
     end_ts -= end_ts % step
     start_ts = end_ts - days * 86400
-    plain = sorted({d[k] for r in rooms for d in r.devices for k in ("heating_power", "humidity") if d.get(k)})
+    plain = sorted(_indoor_sensors(rooms))
     series = await _fetch(ha, plain, [c for r in rooms for c in r.climates], start_ts, end_ts)
     cur = {ent: _Cursor(sorted(ser, key=lambda x: x[0])) for ent, ser in series.items() if ser}
     keys = sorted({key_of.get(r.climate, r.climate) for r in rooms})
@@ -234,6 +244,7 @@ async def backfill_rooms(ha: HAClient, eng: Engine, rooms: list, days: int, key_
         for r in rooms:
             row = _room_row(reader, r, ts, spikes, key_of.get(r.climate, r.climate)) if reader.states else None
             lo, hi = span.get(r.climate, (0, end_ts))
+            lo = max(lo, r.since)
             if row is None or not lo <= ts < hi:
                 continue
             if (row[1], ts) in have:
@@ -317,10 +328,10 @@ async def backfill_history(ha: HAClient, eng: Engine, days: int) -> int:
     plain = sorted(set(f.boiler.values()) | set(f.thermostat.values()) | set(f.outdoor)
                    | ({f.gas} if f.gas else set())
                    | ({eng.cfg.vacation_entity} if eng.cfg.vacation_entity else set())
-                   | {d["heating_power"] for r in f.rooms for d in r.devices if d.get("heating_power")}
-                   | {d["humidity"] for r in f.rooms for d in r.devices if d.get("humidity")}
+                   | _indoor_sensors(f.rooms)
                    # seit 0.36: Hausleistung – damit nach dem ersten Start sofort Nächte da sind
                    | set(f.power) | set(f.power_exclude))
+    since = {r.climate: r.since for r in f.rooms}
     with_attrs = f.climate_ids() + f.persons + ([f.weather] if f.weather else [])  # Bewölkung
     series = await _fetch(ha, plain, with_attrs, start_ts, end_ts)
     log.info("Historie geladen: %d Entitäten", len(series))
@@ -359,7 +370,7 @@ async def backfill_history(ha: HAClient, eng: Engine, days: int) -> int:
         eng._dhw_now = int(bool(sample.get("dhw")))
         eng.update_live(ts, record_events=False)  # wie live: nach der Ladeerkennung
         eng.add_solar(ts, sample)
-        rooms = eng.filter_room_spikes(ts, rooms)
+        rooms = eng.filter_room_spikes(ts, [r for r in rooms if ts >= since.get(r[0], 0)])
         eng.track_vacation_return(ts, persons)
         sample["vacation"] = int(eng.on_vacation(ts))
         sample["away_long"] = int(eng.observe_persons(ts, persons, bool(sample["vacation"])))  # wie live

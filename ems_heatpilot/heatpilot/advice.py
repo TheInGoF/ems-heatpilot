@@ -327,7 +327,7 @@ def build(eng, now_ts: int | None = None) -> list[dict]:
     # Hydraulik (0.35): jüngste gemerkte Änderung der Voreinstellung je Raum (Schlüssel-climate)
     changes: dict[str, dict] = {}
     for ch in preset_changes(eng.store, now_ts):
-        r = eng.found.room_of(ch.get("room", ""))
+        r = eng.found.device_room(ch.get("room", ""))
         key = r.climate if r else ch.get("room")
         if key in names and (key not in changes or ch["ts"] > changes[key]["ts"]):
             changes[key] = ch

@@ -2,6 +2,11 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.78.0
+- **Feste Räume** bleiben auch ohne Geräte erhalten. Unter Einstellungen → Räume kannst du im Wohnzimmer ein Tado entfernen und ein Shelly TRV hinzufügen. Messwerte, Raummodell, Komforttemperatur und Fußbodengrenzen bleiben erhalten. Nur das Ventil lernt neu.
+- **Raumsensoren** lassen sich einzeln zuordnen. Temperatur und Luftfeuchte haben Vorrang vor den Werten am Heizkörper. CO₂, Luftqualität und Fensterkontakte erscheinen in der Raumansicht.
+- Beim ersten Speichern übernimmt HeatPilot die bestehenden Räume und Gruppen. Neue Thermostate fügst du gezielt einem Raum hinzu.
+
 ## 0.77.2
 - Behoben: Kessel heizte nach dem Wiedereinschalten minutenlang mit 90 °C und voller Leistung – HeatPilot hielt das für eine Warmwasser-Ladung, jetzt senkt er sofort
 - Behoben: Ventilgeführte Räume (z. B. Flur mit Shelly) – Ventil stand bei kaltem Kessel weit offen und beim Heizen fast zu; jetzt öffnet es, wenn Wärme kommt

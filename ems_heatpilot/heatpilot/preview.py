@@ -196,7 +196,7 @@ class _Run:
         day_now = not pres.vacation and pres.home_count != 0 and not eng.eff.is_night(self.now.time())
         measured = {} if day_now else self._day_setpoints()
         out = []
-        for room in eng.found.rooms:
+        for room in (r for r in eng.found.rooms if r.thermostat):
             model = eng.rooms.get(room.climate)
             ok = model is not None and guards.check_room(model)["ok"]
             floor = (model is not None and model.floor) or room.climate in cfg.floor_heating_rooms

@@ -56,11 +56,11 @@ class BoilerMixin:
         """
         gaps = []
         for r in self.found.rooms:
-            st = self.states.get(r.climate)
+            st = self.states.get(r.thermostat)
             if not st:
                 continue
-            a = st.get("attributes", {})
-            temp, target = num(a.get("current_temperature")), num(a.get("temperature"))
+            reading = self.room_reading(r)
+            temp, target = reading[1:3] if reading else (None, None)
             if st.get("state") == "off" or target is None:
                 gaps.append(-99.0)
             elif temp is not None:

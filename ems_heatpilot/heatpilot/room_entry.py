@@ -22,7 +22,7 @@ PRESET_MAX = 12
 def _comfort(r: dict, climate: str) -> float:
     try:
         comfort = round(float(str(r["comfort"]).replace(",", ".")) * 2) / 2
-    except ValueError:
+    except (ValueError, OverflowError):
         raise ValueError(f"{climate}: Komforttemperatur keine Zahl") from None
     if not COMFORT_MIN <= comfort <= COMFORT_MAX:
         raise ValueError(f"{climate}: Komfort muss zwischen {COMFORT_MIN:g} und {COMFORT_MAX:g} liegen")

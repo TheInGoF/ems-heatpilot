@@ -65,7 +65,7 @@ def back(found, eid: str) -> bool:
         for cfg_key, x in list(fields.items()):
             if x != eid:
                 continue
-            room = found.room_of(climate)
+            room = found.device_room(climate)
             dev = None if room is None else next((d for d in room.members if d["climate"] == climate), None)
             if dev is not None:
                 dev[dev_key[cfg_key]] = eid
