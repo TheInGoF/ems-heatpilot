@@ -64,7 +64,6 @@ class Room:
     # Control weist jeden Schreibvorgang darauf hart ab (EMS-ESP nur lesen)
     ems: bool = False
     room_id: str | None = None
-    # seit 0.51: Führung „temp“ (Soll ans Thermostat) | „ventil“ (HeatPilot stellt die Öffnung, ``room_lead``)
     lead: str = "temp"
     valve_pos: str | None = None  # number-Entität der Ventilöffnung (0–100 %, z. B. Shelly BLU TRV)
 
@@ -73,6 +72,7 @@ class Room:
     sensors: list[dict] = field(default_factory=list)
     temperature_mode: str = "avg"
     temperature_sensor: str | None = None
+    temperature_sources: list[str] | None = None  # None = automatische Auswahl wie in 0.78.1
     since: int = 0  # HA-Historie dieser Zuordnung erst ab hier
 
     @property

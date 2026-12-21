@@ -113,7 +113,9 @@ def make_app(app) -> web.Application:
     async def summary(_req):
         if app.eng is None:
             return json_response({"starting": True, "status": app.status})
+        vp = getattr(app.eng, "valve_pid", None)
         return json_response({**app.eng.summary(), "configured": app.configured,
+                              "valve_pid": vp.as_dict()["rooms"] if vp else {},
                               "dhw_control": dhw_state(),  # 0.38: Statuszeile Warmwasser (Weg W)
                               "boiler_control": boiler_state()})  # 0.41: Statuszeile Kessel (Weg B)
 
@@ -237,7 +239,8 @@ def make_app(app) -> web.Application:
                 **({"trackers": len(a.get("device_trackers") or []), "gps": "latitude" in a,
                     "user": bool(a.get("user_id"))}
                    if eid.startswith("person.") else {}),
-                **(valve_device.info(eid, idx, app.eng.states) if eid.startswith("climate.") else {}),
+                **({**valve_device.info(eid, idx, app.eng.states), "current_temperature": a.get("current_temperature")}
+                   if eid.startswith("climate.") else {}),
                 **({k: v for k, v in climate_info(eid, idx, app.eng.states).items()
                     if k in ("device_name", "device_model", "controller", "siblings", "ems")}
                    if eid.startswith("climate.") else {}),
@@ -386,11 +389,12 @@ def make_app(app) -> web.Application:
                 "climate": r.climate, "name": r.name, "mode": st.get("state"),
                 "action": a.get("hvac_action"),
                 "temp": reading[1] if reading else (None if r.fixed else a.get("current_temperature")),
-                "target": a.get("temperature"),
+                "target": room_lead.valve_setpoint(eng, r, a.get("temperature")),
                 "valve": reading[3] if reading else eng._val(r.heating_power),
                 "humidity": reading[4] if reading else a.get("current_humidity"),
                 "room_id": r.room_id, "thermostat": r.thermostat, "sensors": eng.room_sensors(r),
                 "temperature_mode": r.temperature_mode, "temperature_sensor": r.temperature_sensor,
+                "temperature_sources": r.temperature_sources,
                 "modes": a.get("hvac_modes") or [], "boost": boosts.get(r.climate),
                 # seit 0.34: Gruppe, Steuerung
                 "group": r.group, "controller": r.controller, "managed": r.managed, "comfort": r.comfort,

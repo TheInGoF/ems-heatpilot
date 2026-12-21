@@ -83,9 +83,7 @@ class Target:
 
 def _wish(eng, room) -> float | None:
     """HeatPilots Wunsch-Soll eines Raums, dessen Ventil der PID stellt (macht mit, „HeatPilot steuert“) – sonst None."""
-    if not (room.managed and room_lead.valve_led(room)):
-        return None
-    return ((getattr(eng.control_loop, "rooms", None) or {}).get(room.climate) or {}).get("desired")
+    return room_lead.valve_setpoint(eng, room)
 
 
 def _readings(eng) -> dict[str, tuple]:

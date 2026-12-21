@@ -1709,15 +1709,22 @@ Neue Geräte erscheinen in der Auswahl und du bestimmst, in welchen Raum sie geh
    und die zum Gerät gehörenden Sensoren. Ein Thermostat kann nur einem Raum zugeordnet sein.
 3. Unter **Raumsensoren** wählst du Typ und Entität und klickst auf **Sensor hinzufügen**. Wiederhole
    das für jeden weiteren Sensor. Bei der Luftfeuchte zählt das Mittel der gültigen Raumfühler.
-   CO₂, Luftqualität und Fensterkontakte zeigen den aktuellen Zustand unter **Heizen** und lösen
-   keine Heizbefehle aus.
+   CO₂ und Luftqualität zeigen den aktuellen Zustand unter **Heizen**.
 4. Wähle oben **Maßgebende Raumtemperatur**. Mit **Nur …** bestimmt genau dieser Raumfühler
    oder dieses Thermostat die Temperatur. Fällt der Fühler aus, bleibt der Wert unbekannt.
-   Bei **Durchschnitt** (Standard), **Minimum** oder **Maximum** zählen alle gültigen separaten
-   Temperaturfühler im Raum. Erst wenn keiner einen gültigen Wert liefert, gilt dieselbe Auswahl
-   für die Thermostate bzw. der Wert des gewählten Raumreglers. Bei 18, 19 und 23 °C erhältst du
-   also 20 °C im Durchschnitt, 18 °C als Minimum und 23 °C als Maximum.
-5. Klicke auf **Speichern**. Mit **Sensor entfernen** oder **Thermostat entfernen** löst du nur die
+   Bei **Durchschnitt** (Standard), **Minimum** oder **Maximum** kannst du unter **Temperaturfühler
+   einbeziehen** einzelne Raumfühler und Heizkörperthermostate markieren. Es zählen nur gültige
+   Messungen der markierten Geräte. Fallen alle aus, bleibt die Raumtemperatur unbekannt.
+   Bei 19 °C am Tisch und 19,9 bzw. 20,1 °C an zwei Shelly TRV ergeben sich gerundet
+   19,7 °C im Durchschnitt, 19 °C als Minimum und 20,1 °C als Maximum.
+   **Zurück zur Automatik** stellt die bisherige Auswahl wieder her. Dann zählen zuerst die
+   separaten Fühler. Nur wenn keiner einen gültigen Wert liefert, verwendet HeatPilot die
+   Thermostate bzw. den gewählten Raumregler.
+5. Unter **Fenster und Türen** wählst du den Kontakt (`binary_sensor`) und klickst auf **Fenster
+   hinzufügen** oder **Tür hinzufügen**. Du kannst mehrere Kontakte zuordnen. Die Kachel unter
+   **Heizen** meldet offene Kontakte. Im Raum siehst du die einzelnen Zustände. Ein unerreichbarer
+   Kontakt gilt als unbekannt. Die Kontakte lösen keine Heizbefehle aus.
+6. Klicke auf **Speichern**. Mit **Sensor entfernen** oder **Thermostat entfernen** löst du nur die
    jeweilige Zuordnung. **Raum entfernen** nimmt den gesamten Raum aus der aktiven Liste.
 
 Bei einem aus einer älteren Version noch offenen Wechsel erscheint zunächst die frühere Tabelle.
@@ -1756,6 +1763,13 @@ Vorschlag mit **Ventilsteuerung übernehmen** bestätigen. Der Schalter „Manua
 Mehrere Ventile erhalten dasselbe Öffnungsziel. HeatPilot berechnet es einmal pro Raum aus
 Wunschtemperatur, maßgebender Raumtemperatur und Vorlauf.
 
+**Was bedeuten die Werte in der Übersicht?** Bei direkter Steuerung mit aktivem HeatPilot-Soll
+zeigt **Ist → Soll** die maßgebende Raumtemperatur und dieses Raumsoll. Das lokale Soll eines
+Shelly kann abweichen. Die Ventilspalte zeigt die gemeldete Öffnung (bei mehreren Ventilen
+den Durchschnitt) und darunter das Ziel von HeatPilot. Steht dort etwa 61 % bei Ziel 0 %,
+siehst du unter **Heizen → Raum → Geräte**, welches Ventil noch offen meldet, auf eine Bestätigung
+wartet oder pausiert. Unter **Live → Diagnose → Protokoll** findest du die Stellbefehle.
+
 - **PID mit Vorsteuerung aus dem Raummodell:** Die Vorsteuerung ist die Öffnung, die das Soll beim Vorlauf
   dauerhaft hält (seit 0.53 mit der Form des Raummodells – bei Öffnung^0,5 kleinere Öffnungen als linear); der
   PI-Teil korrigiert den Rest. Seit 0.77.2 rechnet sie mit HeatPilots Vorlauf-Ziel (Kessel über HeatPilot, auch
@@ -1763,8 +1777,8 @@ Wunschtemperatur, maßgebender Raumtemperatur und Vorlauf.
   zurückgerechnet zu werden. Vorher stand das Ventil bei ruhendem Kessel weit offen und beim Heizen fast zu. Die **Verstärkung lernt je Raum**: Pendelt der Raum (4
   Vorzeichenwechsel über ±0,15 K in 2 h), sinkt sie um 20 %; bleibt er trotz Luft nach oben 90 min mehr als 0,3 K
   unter Soll, steigt sie um 15 % (0,3–3,0). **Über dem Soll zu** (seit 0.74): ab 0,2 K über dem Soll schließt das
-  Ventil, auch wenn die Vorsteuerung noch Öffnung will; der I-Anteil wird dabei nur kleiner – vorher blieb es dort
-  4–13 % offen und hielt den Kessel allein am Laufen.
+  Ventil, auch wenn die Vorsteuerung noch Öffnung will. Seit 0.78.2 löst der Schließbefehl dann
+  im nächsten 30-Sekunden-Takt auch ein noch unbestätigtes Öffnen ab. Pausen gelten weiterhin.
 - **Schreibregeln:** nur bei Änderung ab 5 Punkten (seit 0.74, vorher 3 – kleinere Schritte führte der Shelly oft
   nicht aus), ganz zu immer, höchstens ein Schreiben je 5 min – Sprünge ab 15 Punkten sofort
   (schont Motor und Batterie). Die Regeln gelten einzeln für jedes zugewiesene Ventil. HeatPilot schreibt

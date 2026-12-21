@@ -118,11 +118,11 @@ def note_checks(store, fitted: dict[str, dict], now_ts: int | None = None) -> No
 
 def temperature_stats(room) -> list[str]:
     """Die an der Raumtemperatur beteiligten Sensoren mit Langzeitstatistik."""
-    if room.temperature_mode == "sensor":
-        source = room.temperature_sensor
-        if source in room.climates:
-            source = next((d.get("temp_sensor") for d in room.devices if d["climate"] == source), None)
-        return [source] if source else []
+    selected = [room.temperature_sensor] if room.temperature_mode == "sensor" else room.temperature_sources
+    if selected is not None:
+        # Für climate gibt es nur dann Langzeitwerte, wenn ein Statistikfühler hinterlegt ist.
+        stats = {d["climate"]: d.get("temp_sensor") for d in room.devices}
+        return list(dict.fromkeys(sid for eid in selected if (sid := stats.get(eid, eid))))
     sensors = [s["entity"] for s in room.sensors if s["kind"] == "temperature"]
     if sensors:
         return sensors

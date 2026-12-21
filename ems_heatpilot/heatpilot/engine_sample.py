@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import time
 
-from . import fixed_rooms, plausibility, room_heating, solar
+from . import fixed_rooms, plausibility, room_heating, room_lead, solar
 from .presence import haversine_km
 from .values import flag, local, num
 
@@ -208,21 +208,23 @@ class SampleMixin:
         devices = r.devices
         head = self._device_reading(devices[0]) if devices else None
         others = [x for x in (self._device_reading(d) for d in r.members) if x is not None]
-        if r.temperature_mode == "sensor":
-            source = r.temperature_sensor
-            temp = values.get(source)
-            if source in r.climates:
-                st = self.states.get(source) or {}
-                if st.get("state") not in ("unknown", "unavailable"):
-                    temp = plausibility.in_range("room_temp", num((st.get("attributes") or {}).get("current_temperature")))
-        else:
-            temp = fixed_rooms.aggregate(values.values(), r.temperature_mode)
+        selected = [r.temperature_sensor] if r.temperature_mode == "sensor" else r.temperature_sources
+        if selected is not None:
+            for eid in r.climates:
+                st = self.states.get(eid) or {}
+                if eid in selected and st.get("state") not in ("unknown", "unavailable"):
+                    value = plausibility.in_range("room_temp", num((st.get("attributes") or {}).get("current_temperature")))
+                    if value is not None:
+                        values[eid] = value
+            values = {eid: val for eid, val in values.items() if eid in selected}
+        temp = fixed_rooms.aggregate(values.values(), r.temperature_mode)
+        target = room_lead.valve_setpoint(self, r)
         if head is None and r.fixed and others and not r.controller:
             head = (None, None, None, None, False, False)
         if head is None:
             if temp is None and humidity is None:
                 return None
-            return r.climate, temp, None, None, humidity
+            return r.climate, temp, target, None, humidity
         if any(x[4] for x in (head, *others)):
             self.__dict__.setdefault("valve_subst", set()).add(r.climate)
         temps = [x[0] for x in (head, *others) if x[0] is not None]  # 0.76.1: ohne Wert (Thermostat offline) kein Absturz
@@ -231,13 +233,15 @@ class SampleMixin:
         real = [x[2] for x in (head, *others) if x[5]]
         valves = real or [x[2] for x in (head, *others) if x[2] is not None]
         hums = [x[3] for x in (head, *others) if x[3] is not None]
-        if temp is None and temps and r.temperature_mode != "sensor":
+        if temp is None and temps and selected is None:
             if r.fixed:
                 temps = [v for v in temps if plausibility.in_range("room_temp", v) is not None]
             temp = fixed_rooms.aggregate(temps, r.temperature_mode)
         if humidity is None and hums:
             humidity = hums[0]
-        return r.climate, temp, head[1], sum(valves) / len(valves) if valves else None, humidity
+        if target is None:
+            target = head[1]
+        return r.climate, temp, target, sum(valves) / len(valves) if valves else None, humidity
 
     def room_sensors(self, room) -> list[dict]:
         """Live-Werte unabhängiger Sensoren. Fehlend ist weder null ppm noch ein geschlossenes Fenster."""

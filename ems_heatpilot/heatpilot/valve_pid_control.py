@@ -135,17 +135,23 @@ class ValvePidControl:
                    obs: list) -> None:
         """Ein gemeinsames Öffnungsziel je Raum, danach getrennte Entscheidungen je Heizkörper."""
         valves = [(v, saved, self.current(v)) for v, saved in _valves(room, st)]
-        for valve, saved, current in valves:
-            self._watch(valve, saved, current, ts)
-            self._verify(valve, saved, current, ts)
         info = (loop.rooms if loop is not None else {}).get(room.climate) or {}
         sp = info.get("desired")
         reading = self.eng.room_reading(room)
         temp = reading[1] if reading else None
-        if sp is None or paused or not managing:
+        active = sp is not None and not paused and managing
+        close = active and temp is not None and valve_pid.over_setpoint(float(sp), temp)
+        for valve, saved, current in valves:
+            self._watch(valve, saved, current, ts)
+            # Ein überholtes Öffnungsziel darf das Schließen nicht 15 min blockieren.
+            if not (close and current is not None and (saved.get("check") or {}).get("value", 0) > 0):
+                self._verify(valve, saved, current, ts)
+        if not active:
+            st.pop("want", None)
             st["why"] = "Pause" if paused else "Steuerung nicht auf „HeatPilot steuert“ bzw. noch kein Wunsch-Soll"
             return
         if temp is None:
+            st.pop("want", None)
             for valve, saved, current in valves:
                 self._blind(valve, saved, ts, current)
             if len(valves) > 1:
@@ -165,10 +171,21 @@ class ValvePidControl:
             saved.pop("blind", None)
             last = saved.get("last") or {}
             d = valve_pid.decide(target, current, ts, last.get("ts"), _hold(saved), last.get("value"))
-            saved["why"] = prefix + d.why if current is not None else "Ventilstellung nicht verfügbar"
-            if d.write and current is not None and not saved.get("check"):
-                why = f"{d.why} · Soll {sp:g} °C ({info.get('phase') or '–'})"
+            chk = saved.get("check")
+            if current is None:
+                saved["why"] = "Ventilstellung nicht verfügbar"
+            elif ts < _hold(saved):
+                saved["why"] = "Fehlerpause" if ts < saved.get("pause_until", 0) else d.why
+            elif chk and not (close and chk["value"] > 0):
+                saved["why"] = prefix + f"Warte auf Bestätigung für {chk['value']} %"
+            elif d.write or chk:
+                # Auch bei noch gemeldeten 0 % den laufenden Öffnungsbefehl ablösen.
+                reason = "Über Soll, Ventil schließen" if close else d.why
+                saved["why"] = prefix + reason
+                why = f"{reason} · Ist {temp:g} °C · Soll {sp:g} °C ({info.get('phase') or '–'})"
                 self.pending.append((valve, saved, d.value, why))
+            else:
+                saved["why"] = prefix + d.why
 
     def _watch(self, room, st: dict, current: float | None, ts: int) -> None:
         """Fremde Hand: Ventil weicht vom zuletzt Geschriebenen ab, ohne dass HeatPilot gerade geschrieben hat."""
@@ -178,7 +195,7 @@ class ValvePidControl:
         fresh = ts - last["ts"] <= HAND_GRACE_S
         before = last.get("before")  # 0.73.4: meldet es noch den Wert von vorher, ist es nicht angekommen – keine Hand
         arriving = before is not None and abs(current - before) < HAND_PCT and ts - last["ts"] <= ARRIVE_S
-        if not fresh and not arriving and abs(current - last["value"]) >= HAND_PCT:
+        if not fresh and not arriving and abs(current - last["value"]) > HAND_PCT:
             st["hold_until"] = ts + HAND_HOLD_S
             st.pop("last", None)  # der fremde Wert ist jetzt der Stand – kein zweites Mal melden
             log.info("Ventil %s: von Hand auf %.0f %% gestellt – HeatPilot wartet %d min", room.name, current,
@@ -266,9 +283,11 @@ class ValvePidControl:
         """Je Raum {want, current, why, gain, cap, hold} plus die Abgleich-Zeile – für Oberfläche und Export."""
         names = {r.climate: r.name for r in self.eng.found.rooms}
         out = {}
+        active = {r.climate: r for r in self.rooms()}
         for climate, st in (self.state.get("rooms") or {}).items():
-            room = next((r for r in self.rooms() if r.climate == climate), None)
+            room = active.get(climate)
             valves = {v.valve_pos: {"current": self.current(v), "why": saved.get("why"),
+                                     "pending": (saved.get("check") or {}).get("value"),
                                      "hold": _hold(saved) > (self.view.get("ts") or 0)}
                       for v, saved in _valves(room, st)} if room else {}
             values = [v["current"] for v in valves.values() if v["current"] is not None]

@@ -15,7 +15,7 @@ from . import floor_limit, valve_device
 from .room_entry import ENTITY, ID, _comfort, clean_room
 
 SENSORS = {"temperature": "Temperatur", "humidity": "Luftfeuchte", "co2": "CO₂",
-           "air_quality": "Luftqualität", "window": "Fenster"}
+           "air_quality": "Luftqualität", "window": "Fenster", "door": "Tür"}
 DEVICE_FIELDS = ("climate", "controller", "temperature", "humidity", "heating_power",
                  "valve_pos", "lead", "preset", "preset_max")
 
@@ -52,10 +52,31 @@ def _sensor(s: dict, name: str) -> dict:
     kind, eid = s.get("kind"), str(s.get("entity") or "").strip()
     if not isinstance(kind, str) or kind not in SENSORS:
         raise ValueError(f"{name}: unbekannter Sensortyp")
-    domain = "binary_sensor." if kind == "window" else "sensor."
+    domain = "binary_sensor." if kind in ("window", "door") else "sensor."
     if not ENTITY.fullmatch(eid) or not eid.startswith(domain):
         raise ValueError(f"{name}: {SENSORS[kind]} braucht eine {domain}…-Entität")
     return {"kind": kind, "entity": eid}
+
+
+def _temperature(item: dict, name: str, sensors: list, devices: list) -> dict:
+    """Nur die im Raum eingerichteten Fühler und Thermostate zulassen."""
+    mode = item.get("temperature_mode", "avg")
+    if mode not in ("avg", "max", "min", "sensor"):
+        raise ValueError(f"{name}: ungültige Auswahl für die Raumtemperatur")
+    choices = [s["entity"] for s in sensors if s["kind"] == "temperature"] + [d["climate"] for d in devices]
+    if mode == "sensor":
+        source = item.get("temperature_sensor")
+        if source not in choices:
+            raise ValueError(f"{name}: bitte einen zugeordneten Temperaturfühler wählen")
+        return {"temperature_mode": mode, "temperature_sensor": source}
+    sources = item.get("temperature_sources")
+    if sources is None:
+        return {"temperature_mode": mode}
+    if not isinstance(sources, list) or not sources or any(e not in choices for e in sources):
+        raise ValueError(f"{name}: bitte mindestens einen Temperaturfühler dieses Raums oder Automatik wählen")
+    if len(set(sources)) != len(sources):
+        raise ValueError(f"{name}: Temperaturfühler doppelt ausgewählt")
+    return {"temperature_mode": mode, "temperature_sources": [e for e in choices if e in sources]}
 
 
 def clean(value, resolve_device=None) -> list[dict]:
@@ -95,15 +116,7 @@ def clean(value, resolve_device=None) -> list[dict]:
         sensors = [_sensor(s, name) for s in item.get("sensors", [])]
         if len({s["entity"] for s in sensors}) != len(sensors):
             raise ValueError(f"{name}: Sensor doppelt zugeordnet")
-        mode = item.get("temperature_mode", "avg")
-        if mode not in ("avg", "max", "min", "sensor"):
-            raise ValueError(f"{name}: ungültige Auswahl für die Raumtemperatur")
-        if mode == "sensor":
-            choices = [s["entity"] for s in sensors if s["kind"] == "temperature"] + [d["climate"] for d in devices]
-            if item.get("temperature_sensor") not in choices:
-                raise ValueError(f"{name}: bitte einen zugeordneten Temperaturfühler wählen")
-            room["temperature_sensor"] = item["temperature_sensor"]
-        result.append({**room, "devices": devices, "sensors": sensors, "temperature_mode": mode})
+        result.append({**room, "devices": devices, "sensors": sensors, **_temperature(item, name, sensors, devices)})
     return result
 
 
@@ -117,7 +130,8 @@ def sensor_kinds(eid: str, attrs: dict) -> list[str]:
     ohne Geräteklasse zulassen, aber z. B. keine Batterie als Feuchte oder °F als °C."""
     cls, unit = attrs.get("device_class"), attrs.get("unit_of_measurement")
     if eid.startswith("binary_sensor."):
-        return ["window"] if cls in (None, "window", "opening", "door", "garage_door") else []
+        # Dieselben Magnetkontakte werden an Türen und Fenstern eingesetzt.
+        return ["window", "door"] if cls in (None, "", "window", "opening", "door", "garage_door", "contact") else []
     if not eid.startswith("sensor.") or eid.startswith("sensor.heatpilot_"):
         return []
     kinds = ["air_quality"]
@@ -176,7 +190,8 @@ def aggregate(values, mode: str):
 def _sources(room):
     devices = [(d.get("temperature"), d.get("humidity"), d.get("heating_power")) for d in room["devices"]]
     sensors = sorted((s["kind"], s["entity"]) for s in room["sensors"] if s["kind"] in ("temperature", "humidity"))
-    return devices, sensors, room.get("temperature_mode", "avg"), room.get("temperature_sensor")
+    return (devices, sensors, room.get("temperature_mode", "avg"), room.get("temperature_sensor"),
+            sorted(room.get("temperature_sources") or []))
 
 
 def assign(rooms: list[dict], before: list[dict], states: dict, idx) -> None:
@@ -252,6 +267,7 @@ def fixed_room(entry: dict, by_id: dict, idx):
     room.sensors = entry["sensors"]
     room.temperature_mode = entry.get("temperature_mode", "avg")
     room.temperature_sensor = entry.get("temperature_sensor")
+    room.temperature_sources = entry.get("temperature_sources")
     room.since = entry.get("since", 0)
     return room
 
