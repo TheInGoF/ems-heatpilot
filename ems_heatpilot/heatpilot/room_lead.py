@@ -44,9 +44,19 @@ def valve_led(room) -> bool:
     return getattr(room, "lead", "temp") == "ventil" and bool(getattr(room, "valve_pos", None))
 
 
+def valve_targets(room) -> list[str]:
+    """Gemeinsames Öffnungsziel aller direkt geführten TRVs. Ein gewählter Raumregler bleibt allein."""
+    if not valve_led(room):
+        return []
+    targets = [room.valve_pos]
+    if getattr(room, "fixed", False) and not room.controller:
+        targets.extend(d["valve_pos"] for d in room.members if d.get("lead") == "ventil" and d.get("valve_pos"))
+    return targets
+
+
 def valve_rooms(rooms) -> dict[str, str]:
     """{Ventil-Entität: Raumname} der ventilgeführten Räume, die mitmachen – die erlaubten Schreibziele."""
-    return {room.valve_pos: room.name for room in rooms if room.managed and valve_led(room)}
+    return {eid: room.name for room in rooms if room.managed and not room.ems for eid in valve_targets(room)}
 
 
 def check_valve_call(valves: dict[str, str], entity_id: str, data: dict, state: dict | None) -> None:
@@ -62,6 +72,8 @@ def check_valve_call(valves: dict[str, str], entity_id: str, data: dict, state: 
         raise PermissionError(f"{entity_id} ist nicht verfügbar – gesperrt")
     attrs = st.get("attributes") or {}
     lo, hi = _num(attrs.get("min")), _num(attrs.get("max"))
+    if attrs.get("unit_of_measurement") not in (None, "", "%"):
+        raise PermissionError(f"{entity_id} ist keine Ventilstellung in Prozent")
     if (lo is not None and value < lo) or (hi is not None and value > hi):
         raise PermissionError(f"Ventilstellung {value} % außerhalb der Grenzen von {entity_id}")
 

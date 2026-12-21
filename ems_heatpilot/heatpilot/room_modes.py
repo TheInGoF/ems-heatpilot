@@ -51,7 +51,9 @@ def _set(app, climate: str, own: dict | None, now: float) -> None:
         ctl._save()  # HeatPilots nächstes Soll löst auch den Timer am Thermostat ab
     vp = getattr(app.eng, "valve_pid", None)
     if vp is not None:
-        (vp.state.get("rooms") or {}).get(climate, {}).pop("hold_until", None)  # beendet „von Hand am Ventil“
+        saved = (vp.state.get("rooms") or {}).get(climate, {})
+        for valve in (saved, *saved.get("valves", {}).values()):
+            valve.pop("hold_until", None)  # beendet „von Hand am Ventil“ für alle Heizkörper dieses Raums
     from .controlloop import KV_STATE  # spät: controlloop nutzt dieses Modul
     loop.store.put(KV_STATE, loop.state)
 

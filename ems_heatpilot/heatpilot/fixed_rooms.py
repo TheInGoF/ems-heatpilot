@@ -11,8 +11,7 @@ from __future__ import annotations
 import time
 from uuid import uuid4
 
-from . import floor_limit
-from .room_lead import SHELLY
+from . import floor_limit, valve_device
 from .room_entry import ENTITY, ID, _comfort, clean_room
 
 SENSORS = {"temperature": "Temperatur", "humidity": "Luftfeuchte", "co2": "CO₂",
@@ -59,7 +58,7 @@ def _sensor(s: dict, name: str) -> dict:
     return {"kind": kind, "entity": eid}
 
 
-def clean(value) -> list[dict]:
+def clean(value, resolve_device=None) -> list[dict]:
     """Eingaben der Oberfläche. Schlüssel und Zeitgrenzen stammen ausschließlich aus assign()."""
     if not isinstance(value, list):
         raise ValueError("Raumliste erwartet")
@@ -83,7 +82,7 @@ def clean(value) -> list[dict]:
             rows = item.get(field, [])
             if not isinstance(rows, list) or not all(isinstance(d, dict) for d in rows):
                 raise ValueError(f"{name}: ungültige Geräteliste")
-        devices = [_device(clean_room(d)) for d in item.get("devices", [])]
+        devices = [_device(clean_room(resolve_device(d) if resolve_device else d)) for d in item.get("devices", [])]
         for d in devices:
             if not d["climate"].startswith("climate."):
                 raise ValueError(f"{name}: ein Thermostat braucht eine climate-Entität")
@@ -96,7 +95,15 @@ def clean(value) -> list[dict]:
         sensors = [_sensor(s, name) for s in item.get("sensors", [])]
         if len({s["entity"] for s in sensors}) != len(sensors):
             raise ValueError(f"{name}: Sensor doppelt zugeordnet")
-        result.append({**room, "devices": devices, "sensors": sensors})
+        mode = item.get("temperature_mode", "avg")
+        if mode not in ("avg", "max", "min", "sensor"):
+            raise ValueError(f"{name}: ungültige Auswahl für die Raumtemperatur")
+        if mode == "sensor":
+            choices = [s["entity"] for s in sensors if s["kind"] == "temperature"] + [d["climate"] for d in devices]
+            if item.get("temperature_sensor") not in choices:
+                raise ValueError(f"{name}: bitte einen zugeordneten Temperaturfühler wählen")
+            room["temperature_sensor"] = item["temperature_sensor"]
+        result.append({**room, "devices": devices, "sensors": sensors, "temperature_mode": mode})
     return result
 
 
@@ -128,25 +135,26 @@ def _check_devices(room, states, idx):
     name, direct = room["name"], []
     for d in room["devices"]:
         c = d["climate"]
-        shelly = idx.entity.get(c, {}).get("platform") == SHELLY
+        shelly = valve_device.shelly(c, idx)
         if is_air_conditioner(states.get(c)):
             raise ValueError(f"{name}: {c} ist eine Klimaanlage")
         if shelly and room["managed"] and not d.get("valve_pos"):
-            raise ValueError(f"{name}: für Shelly bitte die Ventilstellung (number) wählen")
+            raise ValueError(f"{name}: bitte am Gerät {c} „Valve position“ (number, 0–100 %) wählen")
         if pos := d.get("valve_pos"):
             attrs = (states.get(pos) or {}).get("attributes") or {}
-            if attrs.get("unit_of_measurement") not in (None, "%"):
+            if attrs.get("unit_of_measurement") not in (None, "", "%"):
                 raise ValueError(f"{name}: {pos} ist keine Ventilstellung in Prozent")
             device, valve = (idx.entity.get(e, {}).get("device_id") for e in (c, pos))
-            if shelly and device and valve and device != valve:
+            if device and valve and device != valve:
                 raise ValueError(f"{name}: {pos} gehört zu einem anderen Gerät")
             if shelly:
                 d["lead"] = "ventil"
         if shelly or d.get("lead") == "ventil":
             direct.append(d)
-    if room["managed"] and direct and len(room["devices"]) > 1 and not any(
+    if room["managed"] and 0 < len(direct) < len(room["devices"]) and not any(
             d.get("controller") for d in room["devices"]):
-        raise ValueError(f"{name}: bei direkter Ventilsteuerung bitte einen alleinigen Raumregler wählen")
+        raise ValueError(f"{name}: für die gemeinsame Steuerung müssen alle Thermostate im Raum "
+                         "dieselbe Führung verwenden (Ventilstellung oder Solltemperatur).")
     for s in room["sensors"]:
         eid = s["entity"]
         attrs = (states.get(eid) or {}).get("attributes") or {}
@@ -154,9 +162,21 @@ def _check_devices(room, states, idx):
             raise ValueError(f"{name}: {eid} passt nicht zu {SENSORS[s['kind']]}")
 
 
+def aggregate(values, mode: str):
+    """Mehrere gültige Messwerte eines Raums zusammenfassen."""
+    if not values:
+        return None
+    if mode == "min":
+        return min(values)
+    if mode == "max":
+        return max(values)
+    return sum(values) / len(values)
+
+
 def _sources(room):
     devices = [(d.get("temperature"), d.get("humidity"), d.get("heating_power")) for d in room["devices"]]
-    return devices, sorted((s["kind"], s["entity"]) for s in room["sensors"] if s["kind"] in ("temperature", "humidity"))
+    sensors = sorted((s["kind"], s["entity"]) for s in room["sensors"] if s["kind"] in ("temperature", "humidity"))
+    return devices, sensors, room.get("temperature_mode", "avg"), room.get("temperature_sensor")
 
 
 def assign(rooms: list[dict], before: list[dict], states: dict, idx) -> None:
@@ -216,12 +236,22 @@ def fixed_room(entry: dict, by_id: dict, idx):
         info = {d["climate"]: climate_info(d["climate"], idx, by_id) for d in devices}
         room, = group_rooms(devices, by_id, idx.entity, info)
         room.primary, room.climate = room.climate, key
-        if room.platform == SHELLY and not room.valve_pos:
-            room.managed = False
+        # Nur ausdrücklich zugewiesene Ventile freigeben. Die Plattform bleibt z. B. „mqtt“.
+        by_climate = {d["climate"]: d for d in devices}
+        if valve_device.shelly(room.primary, idx):
+            room.lead = "ventil"
+            if not room.valve_pos:
+                room.managed = False
+        for member in room.members:
+            d = by_climate[member["climate"]]
+            if d.get("lead") == "ventil" or valve_device.shelly(d["climate"], idx):
+                member["lead"] = "ventil"
     else:
         room = Room(name, key, comfort=entry["comfort"])
     room.fixed, room.room_id = True, entry["id"]
     room.sensors = entry["sensors"]
+    room.temperature_mode = entry.get("temperature_mode", "avg")
+    room.temperature_sensor = entry.get("temperature_sensor")
     room.since = entry.get("since", 0)
     return room
 
@@ -263,16 +293,14 @@ def reset_actuators(store, rooms: list[dict], old) -> None:
             room_adopt._put(store.db, k, v)
 
 
-async def prepare(app, clean: dict) -> str | None:
+def prepare(app, clean: dict, idx) -> str | None:
     """Vor dem Speichern die aktuelle Belegung prüfen, auch bei einer alten Browserseite."""
     from . import room_identity
-    from .discovery import Registry
 
     if app.eng is None or room_identity.open_switches(app.store):
         return "Bitte erst den offenen Thermostatwechsel abschließen und neu laden."
     try:
-        assign(clean["fixed_rooms"], layout(app.cfg, app.eng.found),
-               app.eng.states, Registry.of(await app.registry()).lookup())
+        assign(clean["fixed_rooms"], layout(app.cfg, app.eng.found), app.eng.states, idx)
     except ValueError as err:
         return str(err)
     # Nur eine Quelle für die gespeicherten Zuordnungen.

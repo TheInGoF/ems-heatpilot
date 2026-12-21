@@ -16,7 +16,7 @@ from aiohttp import web
 
 from . import __version__
 from . import boiler_period, disinfect_entity, disinfect_rule, floor_limit, house_restore, watchdog
-from . import card_bridge, fixed_rooms, room_ids, room_switch  # 0.44: feste Raumkennung, Thermostatwechsel; 0.56: Karten
+from . import card_bridge, fixed_rooms, room_ids, room_switch, valve_device  # 0.44: feste Raumkennung, Thermostatwechsel; 0.56: Karten
 from . import live_log  # 0.50: Entscheidung von Weg B ins 30-s-Protokoll
 from . import room_heating, sensor_gone, valve_learn  # 0.45: Heizleistung vom alten Thermostat; 0.45.1
 from . import heat_stop, valve_leak  # 0.70: Ventil schließt nicht; 0.77: Heizsperre
@@ -290,11 +290,16 @@ class App(JobsMixin):
             self._ems_task = asyncio.create_task(poll_emsesp(EmsEsp(self.cfg.emsesp_host), self))
 
     async def apply_settings(self, raw: dict) -> list[str]:
-        clean, errors = validate(raw)
+        idx = None
+        if "fixed_rooms" in raw and self.eng is not None:
+            idx = Registry.of(await self.registry()).lookup()
+        existing = {d["climate"] for d in self.cfg.rooms} if idx else set()
+        clean, errors = validate(raw, resolve_device=(lambda d: valve_device.resolve(d, idx, self.eng.states, existing))
+                                 if idx is not None else None)
         if errors:
             return errors
         if "fixed_rooms" in clean:
-            if error := await fixed_rooms.prepare(self, clean):
+            if error := fixed_rooms.prepare(self, clean, idx):
                 return [error]
         elif "rooms" in clean and self.cfg.fixed_rooms is not None:
             return ["Die Raumverwaltung hat sich geändert. Bitte die Seite neu laden."]

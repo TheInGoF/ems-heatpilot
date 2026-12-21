@@ -35,7 +35,7 @@ from bisect import bisect_left
 from itertools import groupby
 from datetime import datetime, timedelta, timezone
 
-from . import indoor_mean, plausibility, room_alias, room_stats_learn
+from . import fixed_rooms, indoor_mean, plausibility, room_alias, room_stats_learn
 from .engine import Engine, flag, local
 from .engine_sample import SampleMixin
 from .ha_client import HAClient
@@ -84,6 +84,26 @@ def _indoor(stats: dict, sources: list, ref: dict[int, float]):
     return at, hours, fitted
 
 
+def _combine_temperatures(stats: dict, rooms, sources):
+    """Erst je Raum zusammenfassen. Mehr Fühler geben einem Raum kein größeres Gewicht."""
+    by_key = {r.climate: r for r in rooms}
+    result = []
+    for key, sensor, alias in sources:
+        room = by_key[key]
+        ids = room_alias.temperature_stats(room)
+        if len(ids) > 1 or (ids and room.since):
+            values = {}
+            for sid in ids:
+                for ts, val in _by_hour(stats, sid).items():
+                    if ts >= room.since and plausibility.in_range("room_temp", val) is not None:
+                        values.setdefault(ts, []).append(val)
+            sensor = "room:" + key  # lokale Reihe, keine HA-Entität
+            stats[sensor] = [{"start": ts, "mean": fixed_rooms.aggregate(v, room.temperature_mode)}
+                             for ts, v in values.items()]
+        result.append((key, sensor, alias))
+    return result
+
+
 async def backfill_statistics(ha: HAClient, eng: Engine, days: int) -> int:
     """Langzeitstatistik (Gas, außen, innen) in die Stundenwerte – zusammenführend (seit 0.42.1): Stunden ohne eigene
     Messwerte bekommen Gas aus der Statistik und eine Außentemperatur, wo es eine gibt; eine Innentemperatur nur, wo
@@ -97,14 +117,10 @@ async def backfill_statistics(ha: HAClient, eng: Engine, days: int) -> int:
     end = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
     start = end - timedelta(days=days)
     sources = room_alias.sources(eng.store, f)
-    temp_ids = sorted({i for _, cur, alias in sources for i in (cur, alias) if i})
-    stats = await ha.statistics([f.gas, *f.outdoor, *temp_ids], start, end) or {}
-
-    # Auch in der Langzeitstatistik darf ein versetzter Fühler keine frühere Raumbelegung ergänzen.
-    since = {r.climate: r.since for r in f.rooms if r.since}
-    for key, sensor, _ in sources:
-        if key in since and sensor in stats:
-            stats[sensor] = [v for v in stats[sensor] if _ts(v["start"]) >= since[key]]
+    temp_ids = {i for r in f.rooms for i in room_alias.temperature_stats(r)}
+    temp_ids.update(a for _, _, a in sources if a)
+    stats = dict(await ha.statistics([f.gas, *f.outdoor, *sorted(temp_ids)], start, end) or {})
+    sources = _combine_temperatures(stats, f.rooms, sources)
     gas_change = _by_hour(stats, f.gas, "change")
     if not gas_change:
         sums = sorted(_by_hour(stats, f.gas, "sum").items())
