@@ -38,7 +38,7 @@ import time
 import unicodedata
 
 from . import control as control_mod
-from . import heat_actions, mold, override, room_modes
+from . import heat_actions, mold, override, room_lead, room_modes
 from .values import num
 
 log = logging.getLogger(__name__)
@@ -92,12 +92,14 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
         out.append((names[r.climate], "unknown" if temp is None else temp, {
             "friendly_name": f"HeatPilot {r.name}", "icon": "mdi:thermostat", "unit_of_measurement": "°C",
             "device_class": "temperature", "room": r.name, "order": i, "climate": r.climate, "mode": st.get("state"),
-            "action": a.get("hvac_action"), "target": a.get("temperature"),
+            "action": a.get("hvac_action"),
+            "target": room_lead.valve_setpoint(eng, r, a.get("temperature")),
             "valve": reading[3] if reading else eng._val(r.heating_power),
             "room_id": getattr(r, "room_id", None), "thermostat": getattr(r, "thermostat", r.climate),
             "sensors": eng.room_sensors(r) if getattr(r, "sensors", None) else [],
             "temperature_mode": getattr(r, "temperature_mode", "avg"),
             "temperature_sensor": getattr(r, "temperature_sensor", None),
+            "temperature_sources": getattr(r, "temperature_sources", None),
             "humidity": reading[4] if reading else num(a.get("current_humidity")), "modes": a.get("hvac_modes") or [],
             "managed": bool(r.managed), "lead": c.get("lead"), "phase": c.get("phase"), "desired": c.get("desired"),
             "next_change": c.get("next_change"), "next_phase": c.get("next_phase"), "ems": bool(r.ems),

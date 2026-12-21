@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
+from . import room_lead
 from .discovery import HEAT_MODES
 from .values import flag, local, num
 
@@ -57,11 +58,12 @@ class BoilerMixin:
         gaps = []
         for r in self.found.rooms:
             st = self.states.get(r.thermostat)
-            if not st:
+            direct = room_lead.valve_setpoint(self, r) is not None
+            if not st and not direct:
                 continue
             reading = self.room_reading(r)
             temp, target = reading[1:3] if reading else (None, None)
-            if st.get("state") == "off" or target is None:
+            if target is None or (not direct and st.get("state") == "off"):
                 gaps.append(-99.0)
             elif temp is not None:
                 gaps.append(target - temp)

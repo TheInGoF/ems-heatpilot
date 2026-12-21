@@ -103,6 +103,7 @@ KINDS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "humidity": (("sensor",), ("%",), ("humidity",)),
     "temperature": (("sensor",), ("°C",), ("temperature",)),
     "window": (("binary_sensor",), (), ()),
+    "door": (("binary_sensor",), (), ()),
     "co2": (("sensor",), ("ppm",), ("carbon_dioxide",)),
     "air_quality": (("sensor",), (), ()),
 }

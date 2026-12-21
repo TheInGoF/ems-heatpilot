@@ -55,6 +55,11 @@ def feedforward(model, sp: float, flow: float | None, t_out: float | None) -> fl
     return max(0.0, min(model.valve_for(need, flow, sp) * 100.0, 100.0))  # 0.53: Form des Raummodells
 
 
+def over_setpoint(sp: float, temp: float) -> bool:
+    """Ab der dokumentierten Grenze schließen, auch bei 21,2 − 21 = 0,199999…"""
+    return temp - sp >= OVER_K - 1e-9
+
+
 def step(st: dict, sp: float, temp: float, flow: float | None, t_out: float | None, model, ts: int,
          hi: float = 100.0) -> float:
     """Ein PID-Schritt: neuer Wunsch in % (0…``hi``). ``st`` wird fortgeschrieben (I-Anteil, Lernen)."""
@@ -65,7 +70,7 @@ def step(st: dict, sp: float, temp: float, flow: float | None, t_out: float | No
     dt = min(max(ts - st["ts"], 0), 300) if st.get("ts") is not None else 0
     ff = feedforward(model, sp, flow, t_out)
     inc, i = KP / TI_S * gain * err * dt, float(st.get("i", 0.0))
-    if err < -OVER_K:  # 0.74: über dem Soll zu – der I-Anteil wird dabei nur kleiner, nie aufgezogen
+    if over_setpoint(sp, temp):  # ab 0,2 K auch bei Rundungsfehlern in der Differenz
         st["i"], out = min(i + inc, 0.0), 0.0
     else:
         base = (ff or 0.0) + KP * gain * err
@@ -111,6 +116,6 @@ def decide(target: float, current: float | None, ts: int, last_ts: int | None,
     diff = abs(value - current)
     if diff < DEAD_PCT and not (value == 0 and current > 0.5 and last_value != 0):  # ganz zu geht immer (0.74)
         return Decision(False, value, f"Ventil {current:.0f} % passt")
-    if diff < JUMP_PCT and last_ts is not None and ts < last_ts + GAP_S:
+    if value != 0 and diff < JUMP_PCT and last_ts is not None and ts < last_ts + GAP_S:
         return Decision(False, value, f"höchstens ein Schreiben je {GAP_S // 60} min", until=int(last_ts + GAP_S))
     return Decision(True, value, f"{current:.0f} → {value} %")

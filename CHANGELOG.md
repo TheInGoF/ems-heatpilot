@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.78.2
+- Für Durchschnitt, Minimum und Maximum kannst du im Raum die Temperaturfühler einzeln auswählen und auch die Istwerte mehrerer Heizkörperthermostate einbeziehen. Bestehende Räume behalten die Automatik.
+- Fenster- und Türkontakte haben eigene Einträge. Offene Kontakte erscheinen auf der Raumkachel.
+- Bei direkter Ventilsteuerung zeigt die Übersicht das aktive HeatPilot-Soll und trennt gemeldete Ventilöffnung und Öffnungsziel. Unter Heizen siehst du die Rückmeldung jedes Ventils.
+- Ab 0,2 °C über dem Raumsoll kann HeatPilot ein noch unbestätigtes Öffnen im nächsten Regeltakt durch Schließen ablösen. Auch kleine Öffnungen können sofort geschlossen werden. Hand- und Fehlerpausen bleiben erhalten.
+
 ## 0.78.1
 - Mehrere Shelly TRV im selben Raum lassen sich gemeinsam ohne Raumregler steuern. Die Ventile bekommen dasselbe Öffnungsziel. HeatPilot prüft jedes Ventil getrennt und berücksichtigt manuelle Eingriffe pro Heizkörper.
 - Für Shelly TRV über Zigbee2MQTT erkennt HeatPilot „Valve position“ am zugehörigen Gerät. Ist die Zuordnung mehrdeutig, bleibt die Auswahl von Hand möglich.

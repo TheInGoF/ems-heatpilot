@@ -171,8 +171,9 @@ Unter **Einstellungen → Räume → Wohnzimmer** kannst du ein Tado entfernen u
 Seit 0.78.1 erkennt HeatPilot die Ventilstellung am Gerät auch bei Shelly TRV über Zigbee2MQTT.
 Bei zwei Heizkörpern lässt du **Raumregler** bei beiden aus. HeatPilot regelt beide Ventile gemeinsam.
 Unter **Maßgebende Raumtemperatur** wählst du einen festen Fühler oder Durchschnitt, Minimum oder
-Maximum der gültigen Raumfühler. Ohne Raumfühler stehen die Messwerte der Thermostate zur Verfügung.
-Ein Raum kann auch leer bleiben oder nur Temperatur, Luftfeuchte, CO₂, Luftqualität und Fensterzustand anzeigen.
+Maximum. Unter **Temperaturfühler einbeziehen** kannst du Raumfühler und Thermostate frei kombinieren.
+Ein Raum kann auch leer bleiben oder nur Temperatur, Luftfeuchte, CO₂, Luftqualität und die Zustände
+von Fenster- und Türkontakten anzeigen.
 
 Beim ersten Speichern übernimmt HeatPilot die bestehenden Räume und Gruppen. Falls die bisherige
 Raumverwaltung (ab 0.44) noch eine Entscheidung zum Thermostatwechsel anzeigt, schließe diese vorher ab.

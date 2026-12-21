@@ -44,6 +44,15 @@ def valve_led(room) -> bool:
     return getattr(room, "lead", "temp") == "ventil" and bool(getattr(room, "valve_pos", None))
 
 
+def valve_setpoint(eng, room, fallback=None) -> float | None:
+    """Das Raumsoll des aktiven Ventilreglers. Der lokale Thermostatwert kann davon unabhängig sein."""
+    if not (room.managed and valve_led(room)):
+        return fallback
+    rooms = getattr(getattr(eng, "control_loop", None), "rooms", None) or {}
+    desired = (rooms.get(room.climate) or {}).get("desired")
+    return desired if desired is not None else fallback
+
+
 def valve_targets(room) -> list[str]:
     """Gemeinsames Öffnungsziel aller direkt geführten TRVs. Ein gewählter Raumregler bleibt allein."""
     if not valve_led(room):
