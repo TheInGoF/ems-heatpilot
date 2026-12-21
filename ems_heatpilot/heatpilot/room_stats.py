@@ -155,7 +155,7 @@ def plan(eng, idx, stat_list) -> list[dict]:
         heat, how, why = heat_stat(eng.store, r, idx, eng.states, stats, exclude - mine, hit)
         if heat:
             exclude.add(heat)
-        out.append({"room": r.climate, "name": r.name, "temp_stat": (aliases.get(r.climate) or {}).get("stat"),
+        out.append({"room": r.climate, "name": r.name, "since": r.since, "temp_stat": (aliases.get(r.climate) or {}).get("stat"),
                     "heat_stat": heat, "heat_how": how, "heat_how_text": HOW_TEXT.get(how), "heat_why": why})
     return out
 
@@ -172,7 +172,7 @@ def rows_for(store, p: dict, stats: dict, flow: dict[int, float], span: tuple[in
     for h in sorted(temp):
         t = plausibility.in_range("room_temp", round(temp[h] - off, 2))
         if span[0] <= h < span[1] and h not in own and t is not None:
-            v = heat.get(h)
+            v = heat.get(h) if h >= p.get("since", 0) else None
             rows.append((h, p["room"], t, None if v is None else plausibility.in_range("valve", round(v, 1)),
                          flow.get(h)))
     return rows, {**info, "why": None if rows else "keine Stunden ohne eigene Raumwerte in der Langzeitstatistik"}

@@ -262,10 +262,10 @@ class ControlLoop:
             if not ctx[c]["boost"]:  # Hand: was HeatPilot schreiben wollte, ist nicht mehr „eigen“ (ein Boost endet
                 st.pop("tried", None)  # in der Pause mit dem Soll von vorher – der Schritt bleibt dann erkennbar)
         for room in eng.found.rooms:
-            if not room.managed:
+            if not room.managed and room.thermostat:
                 self.state.pop(room.climate, None)
                 continue
-            if room_lead.valve_led(room):  # 0.51: HeatPilot stellt die Öffnung (valve_pid) – kein Soll-Schreiben
+            if not room.thermostat or room_lead.valve_led(room):  # 0.51: HeatPilot stellt die Öffnung (valve_pid) – kein Soll-Schreiben
                 continue
             self._decide(room.climate, desireds[room.climate], targets.get(room.climate), boosts, expired, paused,
                          ts, wants.get(room.climate), room.climate in lags)
@@ -389,7 +389,7 @@ class ControlLoop:
         elif manual and _same(current, st.get("before")) and not st.get("again"):  # 0.68: nie angekommen (Thermostat
             last, manual, st["again"] = None, False, True  # war weg) statt Hand – einmal erneut schreiben
         sp, reason, prop, write = d.setpoint, f"{d.phase}: {d.reason}", None, False
-        mode = (self.eng.states.get(c) or {}).get("state")  # Automatik (0.50.2, seit 0.71 nie stehen lassen) und
+        mode = (self.eng.states.get(self.eng.found.room_of(c).thermostat) or {}).get("state")  # Automatik (0.50.2, seit 0.71 nie stehen lassen) und
         since = st.setdefault("off_since", ts) if mode == "off" else st.pop("off_since", None)  # „aus“ (0.74.2: Tado
         auto, off = mode == "auto", mode == "off" and ts - since >= OFF_GRACE_S  # schaltet sich selbst aus)
         if (auto or off) and c not in boosts:  # keine Hand – zurück zum Wunsch, auf manuell, ohne Meldung
@@ -596,5 +596,5 @@ class ControlLoop:
         }
 
     def _key_of(self, climate: str) -> str:
-        room = self.eng.found.room_of(climate)
+        room = self.eng.found.device_room(climate)
         return room.climate if room else climate

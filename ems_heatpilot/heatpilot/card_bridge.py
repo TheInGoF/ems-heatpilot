@@ -75,7 +75,7 @@ def room_entities(found_rooms) -> dict[str, str]:
 
 def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
     """(Entität, Zustand, Attribute) je Raum – wie die Raumkachel der HeatPilot-Seite."""
-    targets = {r.climate: (eng.states.get(r.climate) or {}).get("attributes", {}).get("temperature")
+    targets = {r.climate: (eng.states.get(getattr(r, "thermostat", r.climate)) or {}).get("attributes", {}).get("temperature")
                for r in eng.found.rooms}
     boosts = {**(ctl.active(targets) if ctl else {}), **room_modes.boosts(eng.control_loop)}  # 0.73.3: auch eigene
     loop, managing = eng.control_loop, eng.cfg.is_managing()
@@ -83,7 +83,7 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
     vps = (vp.as_dict().get("rooms") or {}) if vp is not None else {}
     out, names = [], room_entities(eng.found.rooms)
     for i, r in enumerate(eng.found.rooms):
-        st = eng.states.get(r.climate) or {}
+        st = eng.states.get(getattr(r, "thermostat", r.climate)) or {}
         a, reading = st.get("attributes", {}), eng.room_reading(r)
         c = (loop.rooms if loop else {}).get(r.climate) or {}
         b, v = boosts.get(r.climate), vps.get(r.climate) or {}
@@ -94,7 +94,9 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
             "device_class": "temperature", "room": r.name, "order": i, "climate": r.climate, "mode": st.get("state"),
             "action": a.get("hvac_action"), "target": a.get("temperature"),
             "valve": reading[3] if reading else eng._val(r.heating_power),
-            "humidity": eng._val(r.humidity) or num(a.get("current_humidity")), "modes": a.get("hvac_modes") or [],
+            "room_id": getattr(r, "room_id", None), "thermostat": getattr(r, "thermostat", r.climate),
+            "sensors": eng.room_sensors(r) if getattr(r, "sensors", None) else [],
+            "humidity": reading[4] if reading else num(a.get("current_humidity")), "modes": a.get("hvac_modes") or [],
             "managed": bool(r.managed), "lead": c.get("lead"), "phase": c.get("phase"), "desired": c.get("desired"),
             "next_change": c.get("next_change"), "next_phase": c.get("next_phase"), "ems": bool(r.ems),
             "managing": managing, "manual": bool(c.get("manual")), "manual_until": c.get("manual_until"),
@@ -106,7 +108,7 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
 
 
 def boost(eng, ctl, last: dict | None) -> tuple[str, int, dict]:
-    targets = {r.climate: (eng.states.get(r.climate) or {}).get("attributes", {}).get("temperature")
+    targets = {r.climate: (eng.states.get(getattr(r, "thermostat", r.climate)) or {}).get("attributes", {}).get("temperature")
                for r in eng.found.rooms}
     act = {**(ctl.active(targets) if ctl else {}), **room_modes.boosts(eng.control_loop)}  # 0.73.3: auch eigene
     names = {r.climate: r.name for r in eng.found.rooms}

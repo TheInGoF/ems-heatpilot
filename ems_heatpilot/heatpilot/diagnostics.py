@@ -21,6 +21,7 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .fixed_rooms import SENSORS
 from . import __version__, boiler_health, guards, valve_control
 from .discovery import BOILER_ROLES, ROLE_LABELS, THERMOSTAT_ROLES
 from .entity_map import regulator_removed
@@ -171,7 +172,7 @@ def self_check(app) -> list[dict]:
         level = "warn" if d["blocked"] or (d["last"] or {}).get("ok") is False else "ok"
         add(level, "Desinfektion", d["text"] + (f" – zurzeit gesperrt: {d['blocked']}" if d["blocked"] else ""))
 
-    critical = [f.gas, *f.outdoor, f.boiler.get("flow_temp"), *(r.climate for r in f.rooms)]
+    critical = [f.gas, *f.outdoor, f.boiler.get("flow_temp"), *f.climate_ids()]
     for eid in filter(None, critical):
         st = eng.states.get(eid)
         if st is None:
@@ -516,8 +517,7 @@ def export_estimate(app, days: int) -> int:
 
 def sensor_table(eng) -> list[dict]:
     """Alle Sensoren auf einen Blick: wofür, woher, Name in HA, aktueller Wert, Stand, Zustand."""
-    rows: list[dict] = []
-    f = eng.found
+    rows, f = [], eng.found
 
     def ha(eid: str | None) -> dict:
         st = eng.states.get(eid or "")
@@ -561,12 +561,14 @@ def sensor_table(eng) -> list[dict]:
     floor = set(eng.cfg.floor_heating_rooms)
     for r in f.rooms:
         g = f"Raum {r.name}" + (" (Fußboden)" if r.climate in floor else "")
-        info = ha(r.climate)
-        st = eng.states.get(r.climate, {})
+        st = eng.states.get(r.thermostat, {})
         temp = st.get("attributes", {}).get("current_temperature")
         target = st.get("attributes", {}).get("temperature") if st.get("state") != "off" else "aus"
-        add(g, "Thermostat (Ist / Soll)", r.climate, {**info, "value": f"{temp} / {target}", "unit": "°C"},
-            "fehlt" if temp is None else "ok")
+        if r.thermostat:
+            add(g, "Thermostat (Ist / Soll)", r.thermostat, {**ha(r.thermostat), "value": f"{temp} / {target}", "unit": "°C"},
+                "fehlt" if temp is None else "ok")
+        for s in r.sensors:
+            add(g, SENSORS[s["kind"]], s["entity"], ha(s["entity"]))
         for label, eid in (("Ventil / Heizleistung", r.heating_power), ("Temperatursensor", r.temp_sensor),
                            ("Luftfeuchte", r.humidity)):
             if eid:

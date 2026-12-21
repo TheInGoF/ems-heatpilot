@@ -163,5 +163,5 @@ def label(found, entries: list[dict], known: dict | None = None) -> None:
         if r.room_id in seen and remembered.get(r.climate) == r.room_id:
             continue
         options = [f"auto:{c}" for c in (_slug(r.area), _slug(r.name)) if c] + [f"auto:{r.climate}"]
-        r.room_id = next((o for o in options if o not in seen), options[-1])
+        r.room_id = next((o for o in options if valid(o) and o not in seen), new_id(r.climate, seen))
         seen.add(r.room_id)

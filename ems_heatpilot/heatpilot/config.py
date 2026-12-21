@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
-from . import boiler_rule, disinfect_entity, entity_map, floor_limit
+from . import boiler_rule, disinfect_entity, entity_map, fixed_rooms, floor_limit
 from .room_entry import COMFORT_DEFAULT, COMFORT_MAX, COMFORT_MIN, PRESET_MAX  # noqa: F401 – wie bisher hier
 from .room_entry import clean_room as _clean_room
 
@@ -68,6 +68,7 @@ FIELDS: dict[str, tuple] = {
     "keep_days": ("int", 365, 3650),  # Aufbewahrung eigener Rohdaten (0.44, keep_data)
     "outdoor_sensors": ("entities",),
     "rooms": ("rooms",),
+    "fixed_rooms": ("fixed_rooms",),
     "persons": ("entities",),
     "hidden_rooms": ("entities",),  # 0.65: climate-Entitäten, die kein Raum sind – dauerhaft ausgeblendet
     "gas_sensor": ("entity",),
@@ -227,19 +228,12 @@ def validate(raw: dict) -> tuple[dict, list[str]]:
                     if bad:
                         raise ValueError(f"Format JJJJ-MM-TT [HH:MM] - JJJJ-MM-TT [HH:MM]: {', '.join(bad)}")
                 clean[key] = items
+            elif kind == "fixed_rooms":
+                clean[key] = fixed_rooms.clean(value)
             elif kind == "rooms":
                 clean[key] = [_clean_room(r) for r in value or []]
             elif kind == "overrides":
-                items = []
-                for item in value or []:
-                    item = str(item).strip()
-                    if not item:
-                        continue
-                    role, _, ent = item.partition("=")
-                    if not role.strip() or not _ENTITY.match(ent.strip()):
-                        raise ValueError(f"Format rolle=entity_id: {item}")
-                    items.append(f"{role.strip()}={ent.strip()}")
-                clean[key] = items
+                clean[key] = entity_map.clean_overrides(value)
         except (TypeError, ValueError) as err:
             errors.append(f"{key}: {err}")
     if not errors and "rooms" in clean and "floor_heating_rooms" in clean:
@@ -280,14 +274,9 @@ class Config:
     statistics_backfill_days: int = 365
     keep_days: int = 720  # 0.44: eigene Rohdaten so viele Tage aufheben (keep_data), danach täglich löschen
     outdoor_sensors: list[str] = field(default_factory=list)
-    # Räume: [{name, climate, temperature?, heating_power?, humidity?,
-    #          group?, controller?, managed?, comfort?, preset?, preset_max?}], leer = Tado automatisch.
-    # group: gleicher Name = derselbe Raum (Mitläufer); controller: Wandthermostat (Raumregler);
-    # managed: „macht mit“ (HeatPilot schreibt); comfort: Komforttemperatur des Raums (°C);
-    # preset/preset_max (0.35): Voreinstellung am Ventilunterteil und Zahl der Stufen (fehlt = unbekannt,
-    # preset_max 0 = kein Voreinstellventil); floor_type/floor_max_flow (0.39.1): Anschluss der Fußbodenheizung
-    # (mischer, rtl, direkt) und ihr höchster Vorlauf in °C – siehe floor_limit
+    # Geräteansicht für ältere Einstellungen und Diagnose. Bei festen Räumen aus diesen abgeleitet.
     rooms: list[dict] = field(default_factory=list)
+    fixed_rooms: list[dict] | None = None  # None: bisherige Konfiguration, []: bewusst keine Räume
     # Personen für die Anwesenheit; leer = automatisch (alle person.* mit Gerät/GPS)
     persons: list[str] = field(default_factory=list)
     hidden_rooms: list[str] = field(default_factory=list)  # 0.65: ausgeblendet, auch für die Erkennung
@@ -412,6 +401,10 @@ class Config:
         boiler_rule.clean_config(cfg)  # Weg B (0.41): Unbekanntes gilt als „aus“, nichts schreiben
         disinfect_entity.clean_config(cfg)  # Desinfektion auslösen (0.42): keine switch-Entität gilt als „erkannt“
         cfg.rooms = [r for r in cfg.rooms if r.get("climate")]
+        if cfg.fixed_rooms is not None:
+            cfg.fixed_rooms = fixed_rooms.from_settings(cfg.fixed_rooms)
+            cfg.rooms = fixed_rooms.entries(cfg.fixed_rooms)
+            cfg.floor_heating_rooms = [r["key"] for r in cfg.fixed_rooms if r.get("floor_type")]
         entity_map.migrate_overrides(cfg)  # gas=/weather= in die Felder (0.39.1, Seite „Entitäten“)
         cfg.floor_heating_rooms = floor_limit.migrate(cfg.rooms, cfg.floor_heating_rooms)  # Fußboden (0.39.1)
         if cfg.control_mode not in CONTROL_MODES:
@@ -431,6 +424,8 @@ class Config:
         out = {}
         for key in FIELDS:
             v = getattr(self, key)
+            if key == "fixed_rooms" and v is None:
+                continue
             if isinstance(v, time):
                 v = v.strftime("%H:%M")
             elif key == "overrides":

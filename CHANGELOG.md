@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.78.0
+- **Feste Räume** bleiben auch ohne Geräte erhalten. Unter Einstellungen → Räume kannst du im Wohnzimmer ein Tado entfernen und ein Shelly TRV hinzufügen. Messwerte, Raummodell, Komforttemperatur und Fußbodengrenzen bleiben erhalten. Nur das Ventil lernt neu.
+- **Raumsensoren** lassen sich einzeln zuordnen. Temperatur und Luftfeuchte haben Vorrang vor den Werten am Heizkörper. CO₂, Luftqualität und Fensterkontakte erscheinen in der Raumansicht.
+- Beim ersten Speichern übernimmt HeatPilot die bestehenden Räume und Gruppen. Neue Thermostate fügst du gezielt einem Raum hinzu.
+- Die Regelung adressiert die aktuell zugeordneten Geräte. Die frühere Historie eines neu zugeordneten Geräts fließt nicht rückwirkend in den Raum ein. Tests für Migration, Neustart, Gerätewechsel und Schreibziele stehen in `tests/test_fixed_rooms78.py`.
+
 ## 0.77.2
 Anlass: Diagnose-Paket vom 07.12.2026 (48 h).
 - **Behoben: Kessel heizte nach „Heizen abschalten“ aus minutenlang mit voller Leistung** (`boiler_control._dhw_setpoint`, I-021): Nach der Freigabe um 06:45 zeigte der Kessel seine eigene Heiztemperatur (90 °C) als Soll und brannte mit 100 %. HeatPilot hielt das für ein Warmwasser-Lade-Soll (Speicher 45,5 °C unter 50 °C) und schrieb 5 min nichts – der Schutz „über der Grenze“ griff nicht, bis der Kessel das Soll verwarf und der Brenner ausging. Jetzt gilt ein hohes Soll ohne „lädt“-Meldung nie als Ladung, wenn es die eigene Heiztemperatur des Kessels ist (`heatingtemp`), und sonst höchstens 90 s (eine echte Ladung meldet der Kessel gleich mit). Ladungen mit Meldung bleiben wie bisher

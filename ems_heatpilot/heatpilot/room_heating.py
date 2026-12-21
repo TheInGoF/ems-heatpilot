@@ -146,7 +146,7 @@ def find(store, found, idx, states: dict) -> dict[str, dict]:
     if idx is None:
         return {}
     exclude = taken(found, idx, states)
-    rooms = [r for r in found.rooms if not any(d.get("heating_power") for d in r.devices)]
+    rooms = [r for r in found.rooms if not r.fixed and not any(d.get("heating_power") for d in r.devices)]
     hits = _unique({r.climate: h for r in rooms if (h := from_old(store, found, r, idx, states, exclude))})
     exclude |= {h["sensor"] for h in hits.values()}
     place = {}

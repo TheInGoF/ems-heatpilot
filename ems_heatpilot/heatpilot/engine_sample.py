@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import time
 
-from . import plausibility, room_heating, solar
+from . import fixed_rooms, plausibility, room_heating, solar
 from .presence import haversine_km
 from .values import flag, local, num
 
@@ -184,9 +184,21 @@ class SampleMixin:
         anderer Geräte verwässern es nicht. (Fehlt der Schlüssel, fehlt der Raum – wie bisher.) Ist ein Ventilwert ein
         Ersatzwert, merkt sich der Raum das in ``valve_subst`` (das Ventilmodell lernt ihn nicht, seit 0.39).
         """
-        head = self._device_reading(r.devices[0])
+        def mean(kind, key):
+            values = [plausibility.in_range(key, num(self._val(s["entity"])))
+                      for s in r.sensors if s["kind"] == kind and kind in fixed_rooms.sensor_kinds(
+                          s["entity"], (self.states.get(s["entity"]) or {}).get("attributes") or {})]
+            valid = [v for v in values if v is not None]
+            return sum(valid) / len(valid) if valid else None
+
+        temp = mean("temperature", "room_temp")
+        humidity = mean("humidity", "humidity")
+        devices = r.devices
+        head = self._device_reading(devices[0]) if devices else None
         if head is None:
-            return None
+            if temp is None and humidity is None:
+                return None
+            return r.climate, temp, None, None, humidity
         others = [x for x in (self._device_reading(d) for d in r.members) if x is not None]
         if any(x[4] for x in (head, *others)):
             self.__dict__.setdefault("valve_subst", set()).add(r.climate)
@@ -196,8 +208,21 @@ class SampleMixin:
         real = [x[2] for x in (head, *others) if x[5]]
         valves = real or [x[2] for x in (head, *others) if x[2] is not None]
         hums = [x[3] for x in (head, *others) if x[3] is not None]
-        return (r.climate, sum(temps) / len(temps) if temps else None, head[1],
-                sum(valves) / len(valves) if valves else None, hums[0] if hums else None)
+        if temp is None and temps:
+            temp = sum(temps) / len(temps)
+        if humidity is None and hums:
+            humidity = hums[0]
+        return r.climate, temp, head[1], sum(valves) / len(valves) if valves else None, humidity
+
+    def room_sensors(self, room) -> list[dict]:
+        """Live-Werte unabhängiger Sensoren. Fehlend ist weder null ppm noch ein geschlossenes Fenster."""
+        result = []
+        for sensor in room.sensors:
+            state = self.states.get(sensor["entity"]) or {}
+            value = state.get("state")
+            result.append({**sensor, "value": None if value in PERSON_UNKNOWN else value,
+                           "unit": (state.get("attributes") or {}).get("unit_of_measurement")})
+        return result
 
     # ------------------------------------------------------------------ Prüfen und ergänzen
     def _check_ranges(self, sample: dict, rooms: list[tuple], persons: list[tuple]):

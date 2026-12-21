@@ -202,7 +202,8 @@ class Control(boiler_period.PeriodWrite, BoilerWrite):
         rooms = [r for r in (rooms or []) if isinstance(r, str)]
         if not rooms:
             raise ControlError("Kein Raum gewählt")
-        bad = [r for r in rooms if r not in self.groups or not r.startswith("climate.")]
+        bad = [r for r in rooms if r not in self.groups or not self.groups[r].write_targets
+               or not all(c.startswith("climate.") for c in self.groups[r].write_targets)]
         if bad:
             raise ControlError(f"Unbekannter Raum: {', '.join(bad)}")
         return rooms
@@ -228,7 +229,8 @@ class Control(boiler_period.PeriodWrite, BoilerWrite):
 
     def target(self, entity_id: str) -> float | None:
         """Aktuelles Soll laut HA (None bei „aus“ oder unbekannt)."""
-        st = self._state(entity_id)
+        room = self.groups.get(entity_id)
+        st = self._state(room.thermostat if room else entity_id)
         if not st or st.get("state") == "off":
             return None
         return _num(st.get("attributes", {}).get("temperature"))
@@ -417,7 +419,7 @@ class Control(boiler_period.PeriodWrite, BoilerWrite):
             targets = room.write_targets
             local = not all(self.is_tado(e) for e in targets)
             before = self.target(r)
-            before_mode = self._mode(r)
+            before_mode = self._mode(room.thermostat)
             for e in targets:
                 if self.is_tado(e):
                     await self._call("tado", "set_climate_timer", e,

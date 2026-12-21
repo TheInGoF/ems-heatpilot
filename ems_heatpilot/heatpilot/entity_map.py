@@ -34,7 +34,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import sensor_gone
+from . import fixed_rooms, sensor_gone
+from .room_entry import ENTITY
 from .boiler_entity import suggest_flow, suggest_heat
 from .boiler_period import suggest as suggest_period
 from .disinfect_entity import suggest as suggest_disinfect
@@ -100,6 +101,10 @@ KINDS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "notify": (("notify",), (), ()),
     "climate": (("climate",), (), ()),
     "humidity": (("sensor",), ("%",), ("humidity",)),
+    "temperature": (("sensor",), ("°C",), ("temperature",)),
+    "window": (("binary_sensor",), (), ()),
+    "co2": (("sensor",), ("ppm",), ("carbon_dioxide",)),
+    "air_quality": (("sensor",), (), ()),
 }
 # Auswahl in der Oberfläche mit eigener Regel (PICKERS): Warmwasser-Soll nur, was laut dhw_entity taugt; Vorlauf-Soll
 # und Heizbetrieb (0.41) nur, was laut boiler_entity taugt (``api/entities`` → ``flow`` bzw. ``heating``); der Schalter
@@ -228,6 +233,20 @@ ROOM_FIELDS: dict[str, tuple[str, str, bool, str]] = {
                       "Ventilöffnung in % – Ventil-Lernen und Wärmebedarf; sonst aus hvac_action."),
 }
 _ROOM_SENSOR = {"temperature": "temp_sensor", "humidity": "humidity", "heating_power": "heating_power"}
+
+
+def clean_overrides(value) -> list[str]:
+    """Zuordnungen der Oberfläche prüfen und Leerzeichen entfernen."""
+    items = []
+    for item in value or []:
+        item = str(item).strip()
+        if not item:
+            continue
+        role, _, ent = item.partition("=")
+        if not role.strip() or not ENTITY.match(ent.strip()):
+            raise ValueError(f"Format rolle=entity_id: {item}")
+        items.append(f"{role.strip()}={ent.strip()}")
+    return items
 
 
 def parse_overrides(value) -> dict[str, str]:
@@ -427,6 +446,7 @@ def _room_entries(c: _Ctx) -> list[dict]:
     """Je Raum-Eintrag Thermostat und Sensoren. Leere Sensorfelder nutzt HeatPilot nicht – der Sensor am Gerät steht
     dann nur als Vorschlag dabei (die Räume-Tabelle belegt ihn vor)."""
     out, own = [], bool(c.cfg.rooms)
+    keys = {r["id"]: r["key"] for r in getattr(c.cfg, "fixed_rooms", None) or []}
     for i, room, r in _room_rows(c):
         sib = device_sensors(r["climate"], c.idx, c.states) if own and c.idx is not None else {}
         for field, (label, kind, required, purpose) in ROOM_FIELDS.items():
@@ -434,10 +454,19 @@ def _room_entries(c: _Ctx) -> list[dict]:
                       {"kind": "room", "index": i, "field": field}, auto=not own, required=required)
             value = r.get(field) or None
             _fill(e, c, value if own else None, None if own else value)
-            e.update(room=room, room_climate=r["climate"],
+            e.update(room=room, room_climate=keys.get(r.get("id"), r["climate"]),
                      suggested=sib.get(_ROOM_SENSOR.get(field, "")) if not value and field != "climate" else None,
                      gone=value if value and field != "climate" and not sensor_gone.exists(value, c.states, c.idx)
                      else None)
+            out.append(e)
+    for r in getattr(c.cfg, "fixed_rooms", None) or []:
+        for i, sensor in enumerate(r["sensors"]):
+            kind, eid = sensor["kind"], sensor["entity"]
+            e = _base(f"rooms.{r['id']}.sensor.{i}", "raeume", fixed_rooms.SENSORS[kind], kind,
+                      "Unabhängiger Raumsensor", {"kind": "room", "field": kind}, auto=False, required=False)
+            _fill(e, c, eid, None)
+            e.update(room=r["name"], room_climate=r["key"], suggested=None,
+                     gone=None if sensor_gone.exists(eid, c.states, c.idx) else eid)
             out.append(e)
     return out
 

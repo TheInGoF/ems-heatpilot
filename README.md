@@ -149,7 +149,7 @@ unterstützt. Ohne Kesselsteuerung bleibt HeatPilot eine lernende Raumsteuerung 
 | 3 – Ventil direkt | Shelly TRV (Ventilöffnung als beschreibbare Entität) | PID über die Ventilöffnung, schleicht sich an das Soll heran | im Test |
 
 tado X: ungetestet, nicht bewertbar. Für jede Stufe dringend empfohlen: ein **externer Raumfühler** je Raum – der Fühler
-im Thermostat sitzt am Heizkörper und misst zu hoch (Einstellungen → Räume → Einzelheiten).
+im Thermostat sitzt am Heizkörper und misst zu hoch (Einstellungen → Räume → Raum auswählen → Raumsensoren).
 
 ## Installation
 
@@ -166,9 +166,14 @@ Wetter, die nächsten 24 Stunden, Empfehlungen), **Live** (Messwerte, darunter *
 (drei Kacheln Räume, Kessel, Haus; Seltenes unter „Experte“). Die Schalter heißen überall
 „Aus · Beobachten · HeatPilot steuert“.
 
-**Seit 0.44:** Wechselt ein Raum das Thermostat, fragt HeatPilot, ob Gelerntes übernommen wird (gleiches Thermostat, neu
-angebunden), nur das Ventil neu lernt (anderes Thermostat) oder alles neu lernt. Die eigene Datenbank ist die Wahrheit:
-Home Assistant füllt nur Lücken, eigene Werte bleiben 720 Tage (einstellbar).
+**Feste Räume ab 0.78** behalten ihre Messwerte, ihr Raummodell und ihre Einstellungen beim Gerätetausch.
+Unter **Einstellungen → Räume → Wohnzimmer** kannst du ein Tado entfernen und ein Shelly TRV hinzufügen.
+Wähle für die Steuerung die Ventilstellung des Shelly in Prozent und speichere. Nur das Ventil lernt neu.
+Ein Raum kann auch leer bleiben oder nur Temperatur, Luftfeuchte, CO₂, Luftqualität und Fensterzustand anzeigen.
+
+Beim ersten Speichern übernimmt HeatPilot die bestehenden Räume und Gruppen. Falls die bisherige
+Raumverwaltung (ab 0.44) noch eine Entscheidung zum Thermostatwechsel anzeigt, schließe diese vorher ab.
+Home Assistant füllt Datenlücken. Eigene Werte bleiben 720 Tage erhalten (einstellbar).
 
 Ausführliche Doku: [ems_heatpilot/DOCS.md](ems_heatpilot/DOCS.md) · Änderungen: [CHANGELOG.md](CHANGELOG.md)
 

@@ -70,7 +70,7 @@ class Row:
 # ------------------------------------------------------------------ Eingänge aus Home Assistant
 def binary_device(room) -> bool:
     """Kein Gerät des Raums hat einen Ventil-/Heizleistungssensor: Ventil nur 0/100 % aus ``hvac_action``."""
-    return not any(d.get("heating_power") for d in room.devices)
+    return not any(d.get("heating_power") or d.get("valve_pos") for d in room.devices)
 
 
 def resting(store, rooms) -> list[str]:

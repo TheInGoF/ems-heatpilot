@@ -120,10 +120,10 @@ def info(app, reg) -> dict:
     eng, cfg = app.eng, app.cfg
     stages = []
     for r in eng.found.rooms:
-        saved = next((x for x in cfg.rooms or [] if x.get("climate") == r.climate), {})
+        saved = next((x for x in cfg.rooms or [] if x.get("climate") == r.thermostat), {})
         s = stage({"platform": r.platform, **saved})
         stages.append({"climate": r.climate, "platform": r.platform, "stage": s, "text": STAGES[s],
-                       "external_sensor": bool(saved.get("temperature") or r.temp_sensor)})
+                       "external_sensor": bool(r.temp_sensor or any(d["kind"] == "temperature" for d in r.sensors))})
     return {"created": datetime.now().astimezone().isoformat(timespec="minutes"), "version": __version__,
             "boiler_model": boiler_model(eng, reg) or "unbekannt", "thermostats": stages,
             "switches": {"control_mode": cfg.control_mode, "boiler_control": cfg.boiler_control,

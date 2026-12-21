@@ -47,7 +47,8 @@ from pathlib import Path
 from aiohttp import web
 
 from .config import CONTROL_MODES, DHW_MODES, DISINFECT_DAYS, FIELDS, PRESET_MAX, WEEKDAYS, Config
-from .discovery import BOILER_ROLES, ROLE_LABELS, THERMOSTAT_ROLES, Registry, climate_info
+from . import fixed_rooms
+from .discovery import BOILER_ROLES, ROLE_LABELS, THERMOSTAT_ROLES, Registry, climate_info, is_air_conditioner
 from . import advice, certificate, control as control_mod, controlloop, diagnostics, live, preview, preview_log, readiness, web_guest
 from . import boiler_entity, boiler_rule, boiler_status, dhw_control, dhw_entity, entity_map, notify, valve_control
 from . import room_modes
@@ -160,6 +161,8 @@ def make_app(app) -> web.Application:
         roles += [{"role": r, "label": ROLE_LABELS.get(r, r), "group": "Regler"} for r in THERMOSTAT_ROLES]
         return json_response({
             "settings": app.cfg.to_raw(),
+            "room_layout": (None if room_identity.open_switches(app.eng.store)
+                            else fixed_rooms.layout(app.cfg, app.eng.found)),
             "defaults": Config().to_raw(),
             "configured": app.configured,
             "discovered": app.eng.found.as_dict(private=False),
@@ -220,9 +223,11 @@ def make_app(app) -> web.Application:
             a = st.get("attributes", {})
             out.append({
                 "id": eid,
-                "name": a.get("friendly_name", eid),
+                "name": a.get("friendly_name") or eid,
                 "unit": a.get("unit_of_measurement"),
                 "device_class": a.get("device_class"),
+                "sensor_kinds": fixed_rooms.sensor_kinds(eid, a),
+                **({"ac": True} if eid.startswith("climate.") and is_air_conditioner(st) else {}),
                 "state": st.get("state"),
                 "device_id": reg.get(eid, {}).get("device_id"),
                 "platform": reg.get(eid, {}).get("platform"),
@@ -270,14 +275,14 @@ def make_app(app) -> web.Application:
         changes = []
         if app.eng is not None:
             flows = {c: flows.get(c) if flows.get(c) is not None else
-                     advice.room_flow(app.eng, getattr(app.eng.found.room_of(c), "climate", c))
+                     advice.room_flow(app.eng, getattr(app.eng.found.device_room(c), "climate", c))
                      for c in presets_before}
             changes = advice.record_preset_changes(app.eng.store, presets_before, advice.presets_of(app.cfg), flows)
             if changes:
                 log.info("Voreinstellung geändert: %s – %d Tage keine Abgleich-Empfehlung, dann Wirkung",
                          ", ".join(f"{c['room']} {c['from']}→{c['to']}" for c in changes), advice.PRESET_PAUSE_DAYS)
         # Räume nach dem Speichern: welches Gerät Schlüssel ist (Raumregler, sonst erstes der Gruppe)
-        rooms = [{"name": r.name, "climate": r.climate, "controller": r.controller,
+        rooms = [{"name": r.name, "climate": r.thermostat, "controller": r.controller,
                   "members": [m["climate"] for m in r.members], **({"ems": True} if r.ems else {})}
                  for r in (app.eng.found.rooms if app.eng is not None else [])]
         switches = room_identity.open_switches(app.eng.store) if app.eng is not None else []  # 0.44: Wechsel offen?
@@ -353,7 +358,7 @@ def make_app(app) -> web.Application:
 
     def heat_state() -> dict:
         eng, ctl, loop = app.eng, app.control, app.eng.control_loop
-        targets = {r.climate: (eng.states.get(r.climate) or {}).get("attributes", {}).get("temperature")
+        targets = {r.climate: (eng.states.get(r.thermostat) or {}).get("attributes", {}).get("temperature")
                    for r in eng.found.rooms}
         boosts = {**(ctl.active(targets) if ctl else {}), **room_modes.boosts(loop)}  # 0.73.3: auch eigene
         ctl_rooms = loop.rooms if loop else {}
@@ -361,7 +366,7 @@ def make_app(app) -> web.Application:
         valve_states = (vp.as_dict().get("rooms") or {}) if vp is not None else {}
         rooms = []
         for r in eng.found.rooms:
-            st = eng.states.get(r.climate) or {}
+            st = eng.states.get(r.thermostat) or {}
             a = st.get("attributes", {})
             reading = eng.room_reading(r)  # Raumtemperatur/Ventil als Mittel der Gruppe (Raumregler: nur er)
             devices = []
@@ -372,19 +377,20 @@ def make_app(app) -> web.Application:
                                 "mode": ds.get("state"), "action": da.get("hvac_action"),
                                 "temp": da.get("current_temperature"), "target": da.get("temperature"),
                                 "valve": eng._val(d.get("heating_power")), "platform": d.get("platform"),
-                                "controller": bool(r.controller and d["climate"] == r.climate)})
+                                "controller": bool(r.controller and d["climate"] == r.thermostat)})
             rooms.append({
                 "climate": r.climate, "name": r.name, "mode": st.get("state"),
                 "action": a.get("hvac_action"),
                 "temp": reading[1] if reading else a.get("current_temperature"),
                 "target": a.get("temperature"),
                 "valve": reading[3] if reading else eng._val(r.heating_power),
-                "humidity": eng._val(r.humidity) or a.get("current_humidity"),
+                "humidity": reading[4] if reading else a.get("current_humidity"),
+                "room_id": r.room_id, "thermostat": r.thermostat, "sensors": eng.room_sensors(r),
                 "modes": a.get("hvac_modes") or [], "boost": boosts.get(r.climate),
                 # seit 0.34: Gruppe, Steuerung
                 "group": r.group, "controller": r.controller, "managed": r.managed, "comfort": r.comfort,
                 "lead": r.lead, "valve_pos": r.valve_pos, "valve_pid": valve_states.get(r.climate),
-                "platform": r.platform, "tado_cloud": bool(ctl and ctl.is_tado(r.climate)),
+                "platform": r.platform, "tado_cloud": bool(ctl and ctl.is_tado(r.thermostat)),
                 "ems": r.ems,  # 0.36.3: Heizkreis von EMS-ESP – Bedienung gesperrt
                 "climates": r.climates, "devices": devices,
                 "control": ctl_rooms.get(r.climate),

@@ -1,17 +1,8 @@
 """Einstiegspunkt des Add-ons.
 
-Seit 0.41 läuft im 30-s-Takt der Live-Werte auch Weg B (``boiler_step``: Kessel über HeatPilot rechnen, prüfen,
-schreiben), der Heartbeat ``sensor.heatpilot_heartbeat`` (jede Minute) und das Lesen der Wächter-Automationen
-(alle 10 min, nur lesen). Beim Zurückschalten von „heatpilot“ setzt die alte Schreibstelle die Antipendelzeit
-zurück (``App._boiler_back``). Seit 0.42 läuft im selben Takt das Auslösen der Desinfektion zum Termin
-(``disinfect_step``: nur mit Warmwasser-Soll „HeatPilot setzt“, ohne Regler am Bus). Seit 0.42.1 übernimmt
-``App.adopt_room`` auf Rückfrage Gelerntes von alten Raum-Entitäten (``room_adopt``) – ohne Neueinlesen der Historie –
-und merkt sich deren alten Temperatursensor (``room_alias``). ``App.restore_house`` stellt Hausdaten wieder her
-(Langzeitstatistik mit den Aliassen, nur zusammenführend), ``App.relearn`` lernt aus den gespeicherten Daten neu
-(``house_restore``). Ein Raumwechsel in den Einstellungen holt nur die Historie der neuen Räume nach und lernt dann
-aus den gespeicherten Daten neu (``App.update_rooms``) – kein Neueinlesen von allem mehr. Diese Abläufe stehen in
-``app_jobs``; ``App.build(relearn=True)`` baut dafür die neue Engine. Bricht ein Neustart das Neulernen ab, setzt
-``App.build`` es beim Start fort; „Historie neu einlesen“ behält Warmwasser- und Personenmodelle (``_learning_plan``).
+App baut Engine, Entitäten und Steuerung unter einer gemeinsamen Sperre auf. Die
+Datenübernahme, Wiederherstellung und das Neulernen stehen in app_jobs. Feste Räume
+behalten ab 0.78 ihre Daten auch beim Austauschen des letzten Thermostats.
 """
 
 from __future__ import annotations
@@ -25,7 +16,7 @@ from aiohttp import web
 
 from . import __version__
 from . import boiler_period, disinfect_entity, disinfect_rule, floor_limit, house_restore, watchdog
-from . import card_bridge, room_ids, room_switch  # 0.44: feste Raumkennung, Thermostatwechsel; 0.56: Karten
+from . import card_bridge, fixed_rooms, room_ids, room_switch  # 0.44: feste Raumkennung, Thermostatwechsel; 0.56: Karten
 from . import live_log  # 0.50: Entscheidung von Weg B ins 30-s-Protokoll
 from . import room_heating, sensor_gone, valve_learn  # 0.45: Heizleistung vom alten Thermostat; 0.45.1
 from . import heat_stop, valve_leak  # 0.70: Ventil schließt nicht; 0.77: Heizsperre
@@ -158,6 +149,8 @@ class App(JobsMixin):
         room_heating.attach(self.store, found, idx, by_id)
         old = self.eng
         backfill, relearn, since, kept = self._learning_plan(found, backfill, relearn, old)
+        if self.cfg.fixed_rooms is not None:
+            fixed_rooms.reset_actuators(self.store, self.cfg.fixed_rooms, old)
         eng = Engine(self.cfg, self.store, found)
         if backfill:
             self.status = "übernehme Historie"
@@ -222,6 +215,10 @@ class App(JobsMixin):
             return
         managing = self.cfg.is_managing()
         keep = {r.climate for r in found.rooms if r.managed} if managing else set()
+        if self.cfg.fixed_rooms is not None:
+            # Niemals noch einen Rückstellbefehl an gerade entfernte Geräte schicken.
+            targets = {r.climate: r.write_targets for r in found.rooms}
+            keep.update(r.climate for r in old.found.rooms if r.write_targets != targets.get(r.climate))
         try:
             await loop.release(keep, "macht nicht mehr mit" if managing else "Steuerung „Beobachten“")
         except Exception:  # noqa: BLE001
@@ -294,13 +291,20 @@ class App(JobsMixin):
 
     async def apply_settings(self, raw: dict) -> list[str]:
         clean, errors = validate(raw)
-        if not errors and self.eng is not None and {"flow_set_entity", "dhw_set_entity"} & set(clean):
+        if errors:
+            return errors
+        if "fixed_rooms" in clean:
+            if error := await fixed_rooms.prepare(self, clean):
+                return [error]
+        elif "rooms" in clean and self.cfg.fixed_rooms is not None:
+            return ["Die Raumverwaltung hat sich geändert. Bitte die Seite neu laden."]
+        elif "rooms" in clean:  # 0.44: feste Raumkennung, bisheriges Schlüsselgerät bleibt vorn
+            clean["rooms"] = room_ids.assign(clean["rooms"], self.eng.found.rooms if self.eng else None)
+        if self.eng is not None and {"flow_set_entity", "dhw_set_entity"} & set(clean):
             cfg = Config.from_raw({**self.cfg.to_raw(), **clean})  # Weg B (0.41): auch gegen die erkannten Entitäten
             errors = [p for p in (same_entity(cfg, self.eng.found, self.eng.states),) if p]
         if errors:
             return errors
-        if "rooms" in clean:  # 0.44: feste Raumkennung, bisheriges Schlüsselgerät bleibt vorn
-            clean["rooms"] = room_ids.assign(clean["rooms"], self.eng.found.rooms if self.eng else None)
         save_settings(clean)
         log.info("Einstellungen gespeichert: %s", sorted(clean))
         before = list(self.eng.found.persons) if self.eng else None
@@ -317,7 +321,7 @@ class App(JobsMixin):
             reload = True
         if reload:
             asyncio.create_task(self.reload_history())
-        elif changed:
+        elif changed and self.cfg.fixed_rooms is None:
             # Sensoren eines Raums geändert oder Raum neu: seit 0.42.1 nur die Historie dieser Räume nachholen (nichts
             # überschreiben, keine Langzeitstatistik) und aus den gespeicherten Daten neu lernen
             log.info("Räume mit neuen Sensoren/neu gewählt: %s – ihre Historie wird nachgeholt", ", ".join(changed))
@@ -352,6 +356,7 @@ class App(JobsMixin):
         if self.eng is None:
             return
         rooms = set(self.eng.found.climate_ids())
+        rooms.update(s["entity"] for r in self.eng.found.rooms for s in r.sensors)
         for s in await self.ha.get_states():
             if s["entity_id"] in rooms:
                 self.eng.on_state(s["entity_id"], s)
