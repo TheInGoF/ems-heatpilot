@@ -61,7 +61,7 @@ def over_setpoint(sp: float, temp: float) -> bool:
 
 
 def step(st: dict, sp: float, temp: float, flow: float | None, t_out: float | None, model, ts: int,
-         hi: float = 100.0) -> float:
+         hi: float = 100.0, *, trace: dict | None = None) -> float:
     """Ein PID-Schritt: neuer Wunsch in % (0…``hi``). ``st`` wird fortgeschrieben (I-Anteil, Lernen)."""
     if st.get("v") != 2:  # 0.77.2: I-Anteil und Verstärkung stammen aus der alten Rückrechnung (I-023) – einmal neu
         st.update(i=0.0, gain=1.0, v=2)
@@ -70,14 +70,23 @@ def step(st: dict, sp: float, temp: float, flow: float | None, t_out: float | No
     dt = min(max(ts - st["ts"], 0), 300) if st.get("ts") is not None else 0
     ff = feedforward(model, sp, flow, t_out)
     inc, i = KP / TI_S * gain * err * dt, float(st.get("i", 0.0))
-    if over_setpoint(sp, temp):  # ab 0,2 K auch bei Rundungsfehlern in der Differenz
+    p = KP * gain * err
+    close = over_setpoint(sp, temp)
+    if close:  # ab 0,2 K auch bei Rundungsfehlern in der Differenz
         st["i"], out = min(i + inc, 0.0), 0.0
     else:
-        base = (ff or 0.0) + KP * gain * err
+        base = (ff or 0.0) + p
         # Anti-Windup (0.77.2): I läuft höchstens bis an den Rand der Sättigung – zurückgerechnet wird er nie
         st["i"] = min(i + inc, max(i, hi - base)) if inc > 0 else max(i + inc, min(i, -base))
         out = max(0.0, min(base + st["i"], hi))
     st["ts"], st["out"] = ts, round(out, 1)
+    if trace is not None:
+        # Dieselben Beiträge wie für den Stellwert, vor der Anpassung der Verstärkung für den nächsten Takt.
+        raw = (ff or 0.0) + p + st["i"]
+        limit = "over" if close else "cap" if raw > hi else "zero" if raw < 0 else None
+        trace.update(setpoint=sp, temperature=temp, error_k=round(err, 3), flow=flow, outdoor=t_out,
+                     feedforward=None if ff is None else round(ff, 3), p=round(p, 3), i=round(st["i"], 3),
+                     gain=gain, raw=round(raw, 3), cap=hi, limit=limit, target=int(round(out)))
     _learn(st, err, out, hi, ts)
     return out
 
@@ -109,7 +118,7 @@ def decide(target: float, current: float | None, ts: int, last_ts: int | None,
     zu immer (einmal: steht ``last_value`` schon auf 0, passt ein Rest); eine fremde Hand (``hold_until``) hält auf."""
     value = int(round(target))
     if hold_until is not None and ts < hold_until:
-        return Decision(False, value, f"von Hand verstellt – HeatPilot wartet noch "
+        return Decision(False, value, f"Möglicherweise von Hand verstellt – HeatPilot wartet noch "
                                       f"{max(1, int(hold_until - ts) // 60)} min", until=int(hold_until))
     if current is None:
         return Decision(True, value, f"Ventil unbekannt → {value} %")

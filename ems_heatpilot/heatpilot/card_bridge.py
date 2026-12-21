@@ -107,6 +107,7 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
             "managing": managing, "manual": bool(c.get("manual")), "manual_until": c.get("manual_until"),
             "contact_paused": airing,
             "paused": bool(c.get("paused")) or airing, "reach_c": c.get("reach_c"), "preheat_flow": c.get("preheat_flow"),
+            "valve_calculation": v.get("calculation"),
             "valve_want": v.get("want"), "valve_hold": bool(v.get("hold")), "own": c.get("own"),  # 0.72: eigenes Climate
             "boost": None if not b else {"temp": b["temp"], "until": int(b["end"]), "left_min": b["left_min"]},
         }))

@@ -470,9 +470,9 @@ def export(app, days: int = 14) -> dict:
             "zustand": eng.control_loop.as_dict() if eng.control_loop else None}),
         # seit 0.37: Trockenlauf – Plan der Vorschau je Stunde neben Regler/Automation (nichts davon geschrieben)
         "trockenlauf": _safe(lambda: _table(q("SELECT * FROM preview_log WHERE ts >= ? ORDER BY ts", (since,)), None)),
-        # seit 0.39: Ventilverhalten je Raum (gelernt) und Ventil-Trockenlauf (was HeatPilot verstellt hätte); seit
-        # 0.40 Ventile führen (Schalter, Bereitschaft je Raum, laufende Eingriffe) – geschriebene Einträge: written = 1
+        # Ventilverhalten und Abgleich, Trockenlauf, aktuelle Stellwerte und Regleranteile
         "ventile": _safe(lambda: {
+            "regler": eng.valve_pid.as_dict() if getattr(eng, "valve_pid", None) else None,
             "modelle": {c: eng.valve_info(c) for c in eng.valves},
             "fuehren": valve_control.readiness(eng, int(time.time())),
             "trockenlauf": _table(q("SELECT * FROM valve_dry_log WHERE ts >= ? ORDER BY ts", (since,)), None),
