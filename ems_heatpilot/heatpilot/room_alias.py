@@ -116,6 +116,21 @@ def note_checks(store, fitted: dict[str, dict], now_ts: int | None = None) -> No
         store.put(KV, aliases)
 
 
+def temperature_stats(room) -> list[str]:
+    """Die an der Raumtemperatur beteiligten Sensoren mit Langzeitstatistik."""
+    if room.temperature_mode == "sensor":
+        source = room.temperature_sensor
+        if source in room.climates:
+            source = next((d.get("temp_sensor") for d in room.devices if d["climate"] == source), None)
+        return [source] if source else []
+    sensors = [s["entity"] for s in room.sensors if s["kind"] == "temperature"]
+    if sensors:
+        return sensors
+    if room.fixed and not room.controller:
+        return list(dict.fromkeys(d["temp_sensor"] for d in room.devices if d.get("temp_sensor")))
+    return [room.temp_sensor] if room.temp_sensor else []
+
+
 def sources(store, found) -> list[tuple[str, str | None, str | None]]:
     """Je aktuellem Raum (Schlüssel, aktueller Temperatursensor, Alias) für ``backfill_statistics`` – der Alias nur,
     wenn er nicht der aktuelle Sensor ist."""
@@ -123,7 +138,7 @@ def sources(store, found) -> list[tuple[str, str | None, str | None]]:
     out = []
     for r in found.rooms:
         alias = (aliases.get(r.climate) or {}).get("stat")
-        sensor = next((s["entity"] for s in r.sensors if s["kind"] == "temperature"), r.temp_sensor)
+        sensor = next(iter(temperature_stats(r)), None)
         out.append((r.climate, sensor, alias if alias and alias != sensor else None))
     return out
 

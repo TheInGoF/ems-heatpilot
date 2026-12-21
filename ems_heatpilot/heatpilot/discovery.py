@@ -53,7 +53,6 @@ class Room:
     managed: bool = False             # „macht mit“ – nur dann schreibt HeatPilot
     comfort: float = 21.0             # Komforttemperatur (°C)
     platform: str | None = None       # Integration des Schlüssels laut Registry (tado, homekit_controller …)
-    # Mitläufer: [{"climate", "heating_power", "humidity", "temp_sensor", "platform", "preset", "preset_max"}]
     members: list[dict] = field(default_factory=list)
     # Voreinstellung und Stufen (None unbekannt, 0 ohne Voreinstellventil)
     preset: int | None = None
@@ -64,7 +63,6 @@ class Room:
     # seit 0.36.3: Heizkreis von EMS-ESP (ein Gerät des Raums gehört zu EMS-ESP) – nie „macht mit“,
     # Control weist jeden Schreibvorgang darauf hart ab (EMS-ESP nur lesen)
     ems: bool = False
-    # seit 0.44: feste Raumkennung (``room_ids``) – bleibt, wenn der Schlüssel (das Thermostat) wechselt
     room_id: str | None = None
     # seit 0.51: Führung „temp“ (Soll ans Thermostat) | „ventil“ (HeatPilot stellt die Öffnung, ``room_lead``)
     lead: str = "temp"
@@ -73,6 +71,8 @@ class Room:
     fixed: bool = False
     primary: str | None = None
     sensors: list[dict] = field(default_factory=list)
+    temperature_mode: str = "avg"
+    temperature_sensor: str | None = None
     since: int = 0  # HA-Historie dieser Zuordnung erst ab hier
 
     @property

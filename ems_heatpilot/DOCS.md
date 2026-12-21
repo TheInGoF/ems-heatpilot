@@ -686,10 +686,12 @@ Raum- und Ventilmodell“. Siehe [Ventile führen](#ventile-führen).
   neuen Räumen auf 21 °C und lässt sich in halben Grad von 5–25 °C einstellen.
 - Mehrere Thermostate im selben Zimmer fügst du direkt demselben Raum hinzu. Bei Solltemperaturführung
   erhalten alle das gleiche Soll. Mit einem **Raumregler** (z. B. Wandthermostat) schreibt HeatPilot nur
-  auf dieses Gerät. Bei direkter Ventilsteuerung mit mehreren Geräten wählst du einen alleinigen Raumregler.
+  auf dieses Gerät. Für zwei Shelly TRV lässt du **Raumregler** bei beiden aus. Sie erhalten dasselbe
+  Öffnungsziel. Bei gemeinsamer Steuerung brauchen alle Heizkörper im Raum dieselbe Art der Führung.
   Voreinstellung und Stufen des Raums sind die des Schlüsselgeräts (Raumregler oder erstes Thermostat).
-- Ein separater Temperaturfühler bestimmt die Raumtemperatur. Fehlt ein gültiger Wert, verwendet HeatPilot
-  den Raumregler oder das Mittel der Thermostate. Ein Raum ohne Thermostat kann weiter Messwerte liefern.
+- Unter **Maßgebende Raumtemperatur** wählst du pro Raum einen festen Fühler oder **Durchschnitt**,
+  **Minimum** oder **Maximum**. Die Auswahl gilt für Anzeige, Regelung und neue Messwerte.
+  Ein Raum ohne Thermostat kann weiter Messwerte liefern.
 - Die Tado-Bridge über HomeKit (`homekit_controller`) kennt nur „aus“ und „heizen“, keinen
   Zeitplan und keinen Timer. Vor dem ersten Schreiben stellt HeatPilot deshalb die
   Betriebsart auf „heizen“. Räume der Tado-Cloud-Integration behalten Timer und Zeitplan.
@@ -1706,10 +1708,16 @@ Neue Geräte erscheinen in der Auswahl und du bestimmst, in welchen Raum sie geh
    Unter **Regelung und Gerätesensoren** findest du die Ventilstellung, die Voreinstellung am Heizkörper
    und die zum Gerät gehörenden Sensoren. Ein Thermostat kann nur einem Raum zugeordnet sein.
 3. Unter **Raumsensoren** wählst du Typ und Entität und klickst auf **Sensor hinzufügen**. Wiederhole
-   das für jeden weiteren Sensor. Temperatur (°C) und Luftfeuchte (%) stammen bevorzugt von diesen
-   Fühlern. Bei mehreren gültigen Werten gleichen Typs zählt das Mittel. CO₂, Luftqualität und
-   Fensterkontakte zeigen den aktuellen Zustand unter **Heizen** und lösen keine Heizbefehle aus.
-4. Klicke auf **Speichern**. Mit **Sensor entfernen** oder **Thermostat entfernen** löst du nur die
+   das für jeden weiteren Sensor. Bei der Luftfeuchte zählt das Mittel der gültigen Raumfühler.
+   CO₂, Luftqualität und Fensterkontakte zeigen den aktuellen Zustand unter **Heizen** und lösen
+   keine Heizbefehle aus.
+4. Wähle oben **Maßgebende Raumtemperatur**. Mit **Nur …** bestimmt genau dieser Raumfühler
+   oder dieses Thermostat die Temperatur. Fällt der Fühler aus, bleibt der Wert unbekannt.
+   Bei **Durchschnitt** (Standard), **Minimum** oder **Maximum** zählen alle gültigen separaten
+   Temperaturfühler im Raum. Erst wenn keiner einen gültigen Wert liefert, gilt dieselbe Auswahl
+   für die Thermostate bzw. der Wert des gewählten Raumreglers. Bei 18, 19 und 23 °C erhältst du
+   also 20 °C im Durchschnitt, 18 °C als Minimum und 23 °C als Maximum.
+5. Klicke auf **Speichern**. Mit **Sensor entfernen** oder **Thermostat entfernen** löst du nur die
    jeweilige Zuordnung. **Raum entfernen** nimmt den gesamten Raum aus der aktiven Liste.
 
 Bei einem aus einer älteren Version noch offenen Wechsel erscheint zunächst die frühere Tabelle.
@@ -1740,10 +1748,13 @@ https-Reverse-Proxy geben. Über Ingress (HeatPilot-Seitenleiste) bleibt alles w
 
 ## Ventilgeführte Räume (seit 0.51)
 
-Hat ein Raum ein Stellventil mit eigener Prozent-Entität (z. B. **Shelly BLU TRV** über das BLU Gateway), kann
-HeatPilot die Öffnung direkt stellen, statt ein Soll zu schreiben – Einstellungen → Räume → Einzelheiten →
-**Führung „Ventil“** plus **Ventilstellung** (number, 0–100 %). Das Wunsch-Soll je Raum (Komfort, Nacht, Abwesenheit,
-Vorheizen) kommt weiter aus der Steuerung; neu ist nur das Stellglied:
+Unter **Einstellungen → Räume → Regelung und Gerätesensoren** kannst du für jedes Thermostat die
+**Ventilstellung** (`number`, 0–100 %) auswählen. Beim Shelly TRV über Zigbee2MQTT erkennt HeatPilot
+„Valve position“ anhand des zugehörigen Geräts in Home Assistant. Ist die Zuordnung mehrdeutig,
+wählst du die Entität selbst. Für ein bereits gespeichertes Gerät ohne Zuordnung kannst du den
+Vorschlag mit **Ventilsteuerung übernehmen** bestätigen. Der Schalter „Manual mode“ bleibt unverändert.
+Mehrere Ventile erhalten dasselbe Öffnungsziel. HeatPilot berechnet es einmal pro Raum aus
+Wunschtemperatur, maßgebender Raumtemperatur und Vorlauf.
 
 - **PID mit Vorsteuerung aus dem Raummodell:** Die Vorsteuerung ist die Öffnung, die das Soll beim Vorlauf
   dauerhaft hält (seit 0.53 mit der Form des Raummodells – bei Öffnung^0,5 kleinere Öffnungen als linear); der
@@ -1756,11 +1767,11 @@ Vorheizen) kommt weiter aus der Steuerung; neu ist nur das Stellglied:
   4–13 % offen und hielt den Kessel allein am Laufen.
 - **Schreibregeln:** nur bei Änderung ab 5 Punkten (seit 0.74, vorher 3 – kleinere Schritte führte der Shelly oft
   nicht aus), ganz zu immer, höchstens ein Schreiben je 5 min – Sprünge ab 15 Punkten sofort
-  (schont Motor und Batterie). Geschrieben wird nur über die eine zugewiesene Entität, nur ganze Prozent 0–100,
-  innerhalb der Grenzen der Entität; alles andere weist HeatPilot hart ab. 60 s nach dem Schreiben liest HeatPilot
+  (schont Motor und Batterie). Die Regeln gelten einzeln für jedes zugewiesene Ventil. HeatPilot schreibt
+  nur ganze Prozent von 0 bis 100 innerhalb der Grenzen der Entität. 60 s nach dem Schreiben liest HeatPilot
   zurück (±5 Punkte gelten als angekommen; meldet das Ventil bis 15 min noch den Wert von vorher, kommt die Meldung
-  nur verzögert); nach **3 Fehlschlägen in Folge pausiert der Raum 1 h** (Meldung – Gateway/Batterie prüfen). **Wer von Hand
-  dreht, behält das Ventil 1 h.** Die Nutzer-Pause der Steuerung hält auch diese Schiene an. Ohne Raumtemperatur
+  nur verzögert). Nach **3 Fehlschlägen in Folge pausiert das betreffende Ventil 1 h** (Gateway/Batterie prüfen).
+  **Wer von Hand dreht, behält das Ventil 1 h.** Die anderen Heizkörper regeln weiter. Ohne Raumtemperatur
   stellt HeatPilot nach 30 min einmal den **sicheren Wert 40 %** (kein Frost, kein Überheizen) und wartet.
 - **Automatischer hydraulischer Abgleich:** Bleibt ein Raum am Anschlag unter Soll (mindestens 30 min am Tag),
   während ein anderer sein Soll mit höchstens 60 % Öffnung hält (mindestens 1 h), senkt HeatPilot dem leichten Raum
@@ -1919,9 +1930,10 @@ Er hilft nur, solange es die alte Integration gibt; was HeatPilot von ihm gelese
 
 1. Öffne **Einstellungen → Räume → Wohnzimmer**. Klicke beim Tado auf **Thermostat entfernen**.
    Falls das Shelly noch nicht eingerichtet ist, kannst du jetzt speichern und später weitermachen.
-2. Wähle das Shelly TRV und klicke auf **Thermostat hinzufügen**. Damit HeatPilot es steuern kann,
-   wähle unter **Ventilstellung (0–100 %)** die `number`-Entität der Ventilöffnung dieses Shelly.
-3. Prüfe **„macht mit“**, die Raumsensoren und die Voreinstellung und klicke auf **Speichern**.
+2. Wähle das Shelly TRV und klicke auf **Thermostat hinzufügen**. Prüfe die automatisch erkannte
+   **Ventilstellung (0–100 %)**. Bei mehreren Treffern wählst du „Valve position“ dieses Shelly.
+   Füge den zweiten Heizkörper genauso hinzu und lasse **Raumregler** bei beiden aus.
+3. Prüfe **„macht mit“**, **Maßgebende Raumtemperatur** und die Voreinstellung und klicke auf **Speichern**.
    HeatPilot steuert das Shelly über die Ventilöffnung. Für die automatische Regelung muss auch
    **HeatPilot steuert** aktiv sein.
 

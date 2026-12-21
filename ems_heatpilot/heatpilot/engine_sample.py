@@ -149,8 +149,10 @@ class SampleMixin:
         ``room_heating.stale``) – das Ventil kommt dann aus ``hvac_action``. Echt: das Ventil kommt vom Sensor (%).
         Ein Sensor, den Home Assistant im Betrieb entfernt hat (``Engine.on_state``), zählt wie keiner (0.45.1)."""
         st = self.states.get(dev["climate"])
-        if not st:
-            return None
+        if not st or st.get("state") in ("unavailable", "unknown"):
+            if not dev.get("valve_pos"):
+                return None
+            st = {}
         a = st.get("attributes", {})
         pos = num(self._val(dev.get("valve_pos")))  # 0.51: ventilgeführt – die gestellte Öffnung ist der Ventilwert
         if pos is not None and 0 <= pos <= 100:
@@ -158,6 +160,10 @@ class SampleMixin:
             hum = num(self._val(dev.get("humidity")))
             hum = num(a.get("current_humidity")) if hum is None else hum
             return num(a.get("current_temperature")), target, pos, hum, False, True
+        if dev.get("valve_pos"):
+            if not st:
+                return None
+            return num(a.get("current_temperature")), None, None, num(a.get("current_humidity")), False, False
         sensor = dev.get("heating_power")
         if sensor in self.__dict__.get("_gone", ()):
             sensor = None
@@ -178,28 +184,45 @@ class SampleMixin:
     def room_reading(self, r) -> tuple | None:
         """(climate, Temperatur, Soll, Ventil, Feuchte) eines logischen Raums.
 
-        Mit Raumregler zählen dessen Temperatur und Soll; sonst ist die Raumtemperatur das Mittel
-        aller Geräte der Gruppe, das Soll das des Schlüssels. Das Ventil ist das Mittel aller
+        Für die Temperatur gilt die Wahl des Raums. Ohne gültige separate Fühler zählen bei
+        Durchschnitt, Minimum und Maximum die Thermostate bzw. der Raumregler. Das Ventil ist das Mittel aller
         Geräte – seit 0.45 nur der echten (Sensor in %), sobald es mindestens einen gibt: 0/100 % aus ``hvac_action``
-        anderer Geräte verwässern es nicht. (Fehlt der Schlüssel, fehlt der Raum – wie bisher.) Ist ein Ventilwert ein
+        anderer Geräte verwässern es nicht. Ein fester Fühler hat Vorrang, auch bei Ausfall. Ist ein Ventilwert ein
         Ersatzwert, merkt sich der Raum das in ``valve_subst`` (das Ventilmodell lernt ihn nicht, seit 0.39).
         """
-        def mean(kind, key):
-            values = [plausibility.in_range(key, num(self._val(s["entity"])))
-                      for s in r.sensors if s["kind"] == kind and kind in fixed_rooms.sensor_kinds(
-                          s["entity"], (self.states.get(s["entity"]) or {}).get("attributes") or {})]
-            valid = [v for v in values if v is not None]
-            return sum(valid) / len(valid) if valid else None
+        def readings(kind, key):
+            values = {}
+            for sensor in r.sensors:
+                eid = sensor["entity"]
+                if sensor["kind"] != kind:
+                    continue
+                attrs = (self.states.get(eid) or {}).get("attributes") or {}
+                if kind in fixed_rooms.sensor_kinds(eid, attrs):
+                    val = plausibility.in_range(key, num(self._val(eid)))
+                    if val is not None:
+                        values[eid] = val
+            return values
 
-        temp = mean("temperature", "room_temp")
-        humidity = mean("humidity", "humidity")
+        values = readings("temperature", "room_temp")
+        humidity = fixed_rooms.aggregate(readings("humidity", "humidity").values(), "avg")
         devices = r.devices
         head = self._device_reading(devices[0]) if devices else None
+        others = [x for x in (self._device_reading(d) for d in r.members) if x is not None]
+        if r.temperature_mode == "sensor":
+            source = r.temperature_sensor
+            temp = values.get(source)
+            if source in r.climates:
+                st = self.states.get(source) or {}
+                if st.get("state") not in ("unknown", "unavailable"):
+                    temp = plausibility.in_range("room_temp", num((st.get("attributes") or {}).get("current_temperature")))
+        else:
+            temp = fixed_rooms.aggregate(values.values(), r.temperature_mode)
+        if head is None and r.fixed and others and not r.controller:
+            head = (None, None, None, None, False, False)
         if head is None:
             if temp is None and humidity is None:
                 return None
             return r.climate, temp, None, None, humidity
-        others = [x for x in (self._device_reading(d) for d in r.members) if x is not None]
         if any(x[4] for x in (head, *others)):
             self.__dict__.setdefault("valve_subst", set()).add(r.climate)
         temps = [x[0] for x in (head, *others) if x[0] is not None]  # 0.76.1: ohne Wert (Thermostat offline) kein Absturz
@@ -208,8 +231,10 @@ class SampleMixin:
         real = [x[2] for x in (head, *others) if x[5]]
         valves = real or [x[2] for x in (head, *others) if x[2] is not None]
         hums = [x[3] for x in (head, *others) if x[3] is not None]
-        if temp is None and temps:
-            temp = sum(temps) / len(temps)
+        if temp is None and temps and r.temperature_mode != "sensor":
+            if r.fixed:
+                temps = [v for v in temps if plausibility.in_range("room_temp", v) is not None]
+            temp = fixed_rooms.aggregate(temps, r.temperature_mode)
         if humidity is None and hums:
             humidity = hums[0]
         return r.climate, temp, head[1], sum(valves) / len(valves) if valves else None, humidity

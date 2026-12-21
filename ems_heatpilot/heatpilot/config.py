@@ -175,7 +175,7 @@ def _check_domain(key: str, items: list[str]) -> None:
         raise ValueError(f"nur {domain}-Entitäten in Kleinbuchstaben (wie in Home Assistant): {', '.join(bad)}")
 
 
-def validate(raw: dict) -> tuple[dict, list[str]]:
+def validate(raw: dict, *, resolve_device=None) -> tuple[dict, list[str]]:
     """Eingaben aus der Oberfläche prüfen und bereinigen. Gibt (sauber, Fehler) zurück."""
     from .boiler_entity import setting_problem  # spät wie _RANGE
     from .vacation import _RANGE  # spätes Import, vermeidet Zyklus
@@ -229,7 +229,7 @@ def validate(raw: dict) -> tuple[dict, list[str]]:
                         raise ValueError(f"Format JJJJ-MM-TT [HH:MM] - JJJJ-MM-TT [HH:MM]: {', '.join(bad)}")
                 clean[key] = items
             elif kind == "fixed_rooms":
-                clean[key] = fixed_rooms.clean(value)
+                clean[key] = fixed_rooms.clean(value, resolve_device)
             elif kind == "rooms":
                 clean[key] = [_clean_room(r) for r in value or []]
             elif kind == "overrides":

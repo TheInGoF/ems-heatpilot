@@ -47,15 +47,16 @@ from pathlib import Path
 from aiohttp import web
 
 from .config import CONTROL_MODES, DHW_MODES, DISINFECT_DAYS, FIELDS, PRESET_MAX, WEEKDAYS, Config
-from . import fixed_rooms
+from . import fixed_rooms, valve_device
 from .discovery import BOILER_ROLES, ROLE_LABELS, THERMOSTAT_ROLES, Registry, climate_info, is_air_conditioner
 from . import advice, certificate, control as control_mod, controlloop, diagnostics, live, preview, preview_log, readiness, web_guest
 from . import boiler_entity, boiler_rule, boiler_status, dhw_control, dhw_entity, entity_map, notify, valve_control
-from . import room_modes
+from . import room_lead, room_modes
 from . import boiler_period, boiler_power, disinfect_entity, live_log, report, room_identity, savings_compare
 from . import habits, sensor_gone, web_adopt, web_restore, web_weather
 from . import card_bridge, diag_short, diag_zip, heat_actions, heat_stop, web_switch
 from .emsesp import EmsEsp
+from .values import num
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -236,6 +237,7 @@ def make_app(app) -> web.Application:
                 **({"trackers": len(a.get("device_trackers") or []), "gps": "latitude" in a,
                     "user": bool(a.get("user_id"))}
                    if eid.startswith("person.") else {}),
+                **(valve_device.info(eid, idx, app.eng.states) if eid.startswith("climate.") else {}),
                 **({k: v for k, v in climate_info(eid, idx, app.eng.states).items()
                     if k in ("device_name", "device_model", "controller", "siblings", "ems")}
                    if eid.startswith("climate.") else {}),
@@ -283,6 +285,7 @@ def make_app(app) -> web.Application:
                          ", ".join(f"{c['room']} {c['from']}→{c['to']}" for c in changes), advice.PRESET_PAUSE_DAYS)
         # Räume nach dem Speichern: welches Gerät Schlüssel ist (Raumregler, sonst erstes der Gruppe)
         rooms = [{"name": r.name, "climate": r.thermostat, "controller": r.controller,
+                  **({"valve_count": n} if (n := len(room_lead.valve_targets(r))) > 1 else {}),
                   "members": [m["climate"] for m in r.members], **({"ems": True} if r.ems else {})}
                  for r in (app.eng.found.rooms if app.eng is not None else [])]
         switches = room_identity.open_switches(app.eng.store) if app.eng is not None else []  # 0.44: Wechsel offen?
@@ -368,7 +371,7 @@ def make_app(app) -> web.Application:
         for r in eng.found.rooms:
             st = eng.states.get(r.thermostat) or {}
             a = st.get("attributes", {})
-            reading = eng.room_reading(r)  # Raumtemperatur/Ventil als Mittel der Gruppe (Raumregler: nur er)
+            reading = eng.room_reading(r)
             devices = []
             for d in r.devices:
                 ds = eng.states.get(d["climate"]) or {}
@@ -376,16 +379,18 @@ def make_app(app) -> web.Application:
                 devices.append({"climate": d["climate"], "name": da.get("friendly_name", d["climate"]),
                                 "mode": ds.get("state"), "action": da.get("hvac_action"),
                                 "temp": da.get("current_temperature"), "target": da.get("temperature"),
-                                "valve": eng._val(d.get("heating_power")), "platform": d.get("platform"),
+                                "valve": num(eng._val(d.get("valve_pos") or d.get("heating_power"))),
+                                "valve_pos": d.get("valve_pos"), "platform": d.get("platform"),
                                 "controller": bool(r.controller and d["climate"] == r.thermostat)})
             rooms.append({
                 "climate": r.climate, "name": r.name, "mode": st.get("state"),
                 "action": a.get("hvac_action"),
-                "temp": reading[1] if reading else a.get("current_temperature"),
+                "temp": reading[1] if reading else (None if r.fixed else a.get("current_temperature")),
                 "target": a.get("temperature"),
                 "valve": reading[3] if reading else eng._val(r.heating_power),
                 "humidity": reading[4] if reading else a.get("current_humidity"),
                 "room_id": r.room_id, "thermostat": r.thermostat, "sensors": eng.room_sensors(r),
+                "temperature_mode": r.temperature_mode, "temperature_sensor": r.temperature_sensor,
                 "modes": a.get("hvac_modes") or [], "boost": boosts.get(r.climate),
                 # seit 0.34: Gruppe, Steuerung
                 "group": r.group, "controller": r.controller, "managed": r.managed, "comfort": r.comfort,

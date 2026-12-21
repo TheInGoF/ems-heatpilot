@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.78.1
+- Mehrere Shelly TRV im selben Raum lassen sich gemeinsam ohne Raumregler steuern. Die Ventile bekommen dasselbe Öffnungsziel. HeatPilot prüft jedes Ventil getrennt und berücksichtigt manuelle Eingriffe pro Heizkörper.
+- Für Shelly TRV über Zigbee2MQTT erkennt HeatPilot „Valve position“ am zugehörigen Gerät. Ist die Zuordnung mehrdeutig, bleibt die Auswahl von Hand möglich.
+- Unter „Maßgebende Raumtemperatur“ stehen pro Raum ein fester Fühler, Durchschnitt, Minimum und Maximum zur Wahl. Die Einstellung gilt für Anzeige, Regelung und neue Messwerte.
+
 ## 0.78.0
 - **Feste Räume** bleiben auch ohne Geräte erhalten. Unter Einstellungen → Räume kannst du im Wohnzimmer ein Tado entfernen und ein Shelly TRV hinzufügen. Messwerte, Raummodell, Komforttemperatur und Fußbodengrenzen bleiben erhalten. Nur das Ventil lernt neu.
 - **Raumsensoren** lassen sich einzeln zuordnen. Temperatur und Luftfeuchte haben Vorrang vor den Werten am Heizkörper. CO₂, Luftqualität und Fensterkontakte erscheinen in der Raumansicht.

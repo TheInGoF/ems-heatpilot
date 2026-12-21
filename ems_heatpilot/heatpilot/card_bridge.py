@@ -87,7 +87,7 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
         a, reading = st.get("attributes", {}), eng.room_reading(r)
         c = (loop.rooms if loop else {}).get(r.climate) or {}
         b, v = boosts.get(r.climate), vps.get(r.climate) or {}
-        temp = reading[1] if reading else a.get("current_temperature")
+        temp = reading[1] if reading else (None if getattr(r, "fixed", False) else a.get("current_temperature"))
         # 0.77.2: ohne Temperatur „unknown“ – einen leeren Zustand lehnt HA ab (HTTP 400, Arbeitszimmer 1259× bis 05.12.)
         out.append((names[r.climate], "unknown" if temp is None else temp, {
             "friendly_name": f"HeatPilot {r.name}", "icon": "mdi:thermostat", "unit_of_measurement": "°C",
@@ -96,6 +96,8 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
             "valve": reading[3] if reading else eng._val(r.heating_power),
             "room_id": getattr(r, "room_id", None), "thermostat": getattr(r, "thermostat", r.climate),
             "sensors": eng.room_sensors(r) if getattr(r, "sensors", None) else [],
+            "temperature_mode": getattr(r, "temperature_mode", "avg"),
+            "temperature_sensor": getattr(r, "temperature_sensor", None),
             "humidity": reading[4] if reading else num(a.get("current_humidity")), "modes": a.get("hvac_modes") or [],
             "managed": bool(r.managed), "lead": c.get("lead"), "phase": c.get("phase"), "desired": c.get("desired"),
             "next_change": c.get("next_change"), "next_phase": c.get("next_phase"), "ems": bool(r.ems),

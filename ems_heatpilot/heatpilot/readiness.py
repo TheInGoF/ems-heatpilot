@@ -48,7 +48,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from . import boiler_status, dhw_control, dhw_entity, disinfect_status, floor_limit, guards, valve_control
+from . import boiler_status, dhw_control, dhw_entity, disinfect_status, floor_limit, guards, room_lead, valve_control
 from .controlloop import MAX_FAILS, preheat_hours, reach_c
 from .emsesp import BOILER_CONTROLS
 from .ems_lock import LOCK_TEXT
@@ -105,6 +105,15 @@ def write_problem(state: dict | None) -> str | None:
                 return "Soll nicht einstellbar"
         except (TypeError, ValueError):
             pass
+    return None
+
+
+def _write_problem(eng, eid):
+    state = eng.states.get(eid)
+    if not eid.startswith("number."):
+        return write_problem(state)
+    if not state or num(state.get("state")) is None:
+        return "Ventilstellung nicht verfügbar"
     return None
 
 
@@ -220,10 +229,9 @@ def assess(eng, now_ts: int) -> dict:
             by_state["nicht dabei"].append(room.name)
             continue
         comfort = float(room.comfort)
-        targets = room.write_targets
-        # 1. beschreibbar: alle Thermostate, auf die geschrieben würde (Raumregler bzw. alle Ventile der Gruppe –
-        #    die Regelschleife schreibt sie nacheinander, ein totes Ventil hält die anderen auf)
-        bad = [(e, p) for e, p in ((e, write_problem(eng.states.get(e))) for e in targets) if p]
+        targets = room_lead.valve_targets(room) or room.write_targets
+        # Direkte Ventile unabhängig prüfen. Der Betriebszustand des Climate kann dabei „aus“ sein.
+        bad = [(e, p) for e in targets if (p := _write_problem(eng, e))]
         bad_text = (bad[0][1] if len(targets) == 1 and bad
                     else "; ".join(f"{_label(eng, e)}: {p}" for e, p in bad))
         n_fail = fails.get(room.climate, 0)
