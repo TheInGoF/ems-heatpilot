@@ -578,6 +578,14 @@ dialog.hp #dlg-msg { margin: 10px 0 0; } dialog.hp #dlg-msg:empty { display: non
   border: 0; border-top: 1px solid var(--border); background: none; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
 .link-row span { color: var(--text-muted); font-size: var(--fs-title); line-height: 1; }
 details.dlg-dev { margin-top: 8px; } details.dlg-dev .ctl-info { margin-top: 4px; }
+.valve-calc { font-size: var(--fs-text); text-align: left; white-space: normal; color: var(--text-primary); }
+.valve-calc summary { cursor: pointer; }
+.valve-calc .parts { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline;
+  gap: 5px 10px; padding: 10px 12px; margin: 8px 0; border-radius: var(--r-s); background: var(--surface-1); }
+.valve-calc .parts b { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.valve-calc .sum { display: flex; justify-content: space-between; grid-column: 1 / -1; margin-top: 3px;
+  padding-top: 6px; border-top: 1px solid var(--border); }
+.valve-calc .hint { margin-top: 5px; line-height: 1.4; }
 #boost-note { margin: 8px 0 0; }
 /* Übersicht → Status (0.43): Räume, Warmwasser, Kessel, zuletzt geschrieben – Warnungen orange, Hinweise grau (0.77); ohne Zeile „Aus“ */
 .ov-status { margin-bottom: 12px; }
@@ -2053,8 +2061,10 @@ function renderDlg() {
       managing() ? "Bei „HeatPilot steuert“ gilt „Aus“ bis zum nächsten Phasenwechsel, dann schreibt HeatPilot wieder sein Ziel." : "") +
       `<button class="btn primary big" onclick="heatPost('mode', { rooms: allRooms(), mode: 'off' }, 'Schalte aus …')">Alle Räume aus</button>`;
     else h = roomDlg(room);
+    const kept = d.built && room ? [...$("heat-dlg-body").querySelectorAll("details[open]")].map((el) => el.className) : [];
     $("heat-dlg-body").innerHTML = `<button class="btn dlg-x" onclick="closeDlg()" aria-label="Schließen">✕</button>${h}` +
       `<p class="muted" id="dlg-msg">${$("heat-msg").innerHTML}</p>`;
+    if (kept.length) for (const el of $("heat-dlg-body").querySelectorAll("details")) el.open = kept.includes(el.className);
     d.built = key;
   }
   if (d.kind === "boost") syncBoost(j);
@@ -2167,6 +2177,8 @@ function ctlInfo(r) {
         return `<div class="ctl-info"><b>${esc(shortName(d.name))}</b>${d.controller ? " (Raumregler)" : ""}` +
           `<br>${fmt(d.temp)} °C${selected ? " · ausgewählt" : ""}` +
           (d.valve_pos ? (d.valve == null ? " · Ventil nicht erreichbar" : " · Ventil " + fmt(d.valve, 0) + " %") : "") +
+          (status?.last ? `<br>Zuletzt gesendet um ${clock(status.last.ts * 1000)} · ${fmt(status.last.value, 0)} %` : "") +
+          (status?.echo ? `<br>Um ${clock(status.echo.ts * 1000)} passten ${fmt(status.echo.value, 0)} % zu einem früheren Befehl.` : "") +
           (status?.why ? "<br>" + esc(status.why) : "") + "</div>";
       }).join("") + "</details>" : "";
   if (!managing()) return devices;
@@ -2186,7 +2198,30 @@ function ctlInfo(r) {
   if (unreachable(c)) h += `<br>Ziel laut Raummodell nicht erreichbar – erreicht ≈ ${fmt(c.reach_c)} °C bei maximalem Vorlauf`;
   if (c.paused) h += "<br>Pause – HeatPilot schreibt gerade nicht";
   if (c.errors >= 3) h += `<br><span class="msg-err">${c.errors} Schreibfehler in Folge – Thermostat prüfen${c.retry_at ? `, nächster Versuch ${clock(c.retry_at)}` : ""}</span>`;
-  return devices + h + "</div>";
+  return devices + h + "</div>" + (vp?.calculation ? valveCalculation(vp.calculation) : "");
+}
+
+function valveCalculation(c, expanded = false) {
+  const title = "Wie entsteht das Ventilziel?";
+  const wrap = (html) => expanded
+    ? `<div class="valve-calc"><b>${title}</b>${html}</div>`
+    : `<details class="fold valve-calc"><summary>${title}</summary>${html}</details>`;
+  if (c.limit === "contact") return wrap('<div class="hint">Lüftungspause · Ziel 0 %. Unter 7 °C darf das Ventil zum Frostschutz öffnen.</div>');
+  const signed = (v) => (v > 0 ? "+" : "") + fmt(v, 2);
+  const flow = c.flow == null ? "Vorlauf unbekannt" : (c.flow_source === "target" ? "Vorlaufziel " : "Vorlauf gemessen ") + fmt(c.flow) + " °C";
+  const outside = c.outdoor == null ? "Außentemperatur unbekannt" : "außen " + fmt(c.outdoor) + " °C";
+  const reason = { over: "Ab 0,2 °C über Soll schließt das Ventil.", zero: "Die Summe liegt unter 0 %.",
+                   cap: "Die Öffnung ist auf " + fmt(c.cap) + " % begrenzt." }[c.limit];
+  const model = c.feedforward == null ? (c.model ? "Für die Vorsteuerung fehlen geeignete Temperaturwerte." : "Der Regler hat kein nutzbares Raummodell.") : "";
+  return wrap(`<div class="hint">${c.frost ? "Frostschutz · " : ""}Ist ${fmt(c.temperature, 2)} °C · Soll ${fmt(c.setpoint, 2)} °C<br>${flow} · ${outside}</div>` +
+    `<div class="parts"><span class="muted">Beiträge in Prozentpunkten</span><span></span>` +
+    `<span>Raummodell</span><b>${c.feedforward == null ? "–" : fmt(c.feedforward, 2)}</b>` +
+    `<span>Aktuelle Abweichung (P)</span><b>${signed(c.p)}</b>` +
+    `<span>Bisherige Abweichungen (I)</span><b>${signed(c.i)}</b>` +
+    `<div class="sum"><span>Summe</span><b>${fmt(c.raw, 2)} %</b></div>` +
+    `<div class="sum"><strong>Ventilziel</strong><b>${fmt(c.target, 0)} %</b></div></div>` +
+    (reason ? `<b>${reason}</b>` : "") + (model ? `<div class="hint">${model}</div>` : "") +
+    `<div class="hint">Verstärkung ${fmt(c.gain, 3)} · Obergrenze ${fmt(c.cap)} %</div>`);
 }
 // Ventile führen (0.40) im Raum-Dialog: „Ventil geführt: 20,5 statt 21 °C – früh drosseln, zurück ≈ 15:40“; beim
 // gemeinsamen Anfordern „zurück spätestens …“ (der Auslöser kann früher enden)
@@ -2529,7 +2564,7 @@ async function load() {
         .map(([k, v]) => `<span>${k}: <b>${v}</b></span>`).join("");
       return `<tr class="ov-r"><td>${name}${r.floor ? ` <span class="badge" title="Fußbodenheizung, Wirkung ${fmt(r.floor_gain, 3)}">Fußboden</span>` : ""}</td><td>${fmt(r.temp)} → ${fmt(r.target)} °C</td><td>${fmt(r.valve, 0)} %${target}</td>` +
         `<td>${ok ? fmt(r.tau_h) + " h" : learn}</td><td>${ok ? '<span class="badge ok">gelernt</span>' : learn}${ext}${extN}</td></tr>` +
-        `<tr class="ov-rd" data-c="${esc(r.climate)}" hidden><td colspan="5"><div class="ov-rd-g">${det}</div><div class="ov-rd-v"></div></td></tr>`;
+        `<tr class="ov-rd" data-c="${esc(r.climate)}" hidden><td colspan="5"><div class="ov-rd-g">${det}</div>${pid?.calculation ? valveCalculation(pid.calculation, true) : ""}<div class="ov-rd-v"></div></td></tr>`;
     }).join("");
   $("rooms-valves").innerHTML = valveRoomsHtml(s.rooms);  // 0.39: Ventilverhalten je Raum
   if (OV_VALVE) ovValve(OV_VALVE, false);  // 0.43: gewählter Raum mit neuen Daten

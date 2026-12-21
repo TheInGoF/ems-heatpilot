@@ -1797,6 +1797,14 @@ den Durchschnitt) und darunter das Ziel von HeatPilot. Steht dort etwa 61 % bei 
 siehst du unter **Heizen → Raum → Geräte**, welches Ventil noch offen meldet, auf eine Bestätigung
 wartet oder pausiert. Unter **Live → Diagnose → Protokoll** findest du die Stellbefehle.
 
+**Wie entsteht das Ventilziel?** Unter **Heizen → Raum** und im aufgeklappten Raum der
+**Übersicht** siehst du die Rechnung des letzten Regeltakts. Das Raummodell schätzt, welche
+Öffnung die Temperatur halten würde. P korrigiert die aktuelle Abweichung vom Soll, I die
+über die Zeit aufgelaufenen Abweichungen. Die Anzeige nennt auch die Außentemperatur und
+den verwendeten Vorlauf (Ziel oder Messwert). Die Summe kann durch die Öffnungsgrenze,
+durch Überschreiten des Solls oder durch die Lüftungspause vom Ventilziel abweichen.
+In Home Assistant steht die Rechnung im Attribut `valve_calculation` des HeatPilot-Raumsensors.
+
 - **PID mit Vorsteuerung aus dem Raummodell:** Die Vorsteuerung ist die Öffnung, die das Soll beim Vorlauf
   dauerhaft hält (seit 0.53 mit der Form des Raummodells – bei Öffnung^0,5 kleinere Öffnungen als linear); der
   PI-Teil korrigiert den Rest. Seit 0.77.2 rechnet sie mit HeatPilots Vorlauf-Ziel (Kessel über HeatPilot, auch
@@ -1812,8 +1820,14 @@ wartet oder pausiert. Unter **Live → Diagnose → Protokoll** findest du die S
   nur ganze Prozent von 0 bis 100 innerhalb der Grenzen der Entität. 60 s nach dem Schreiben liest HeatPilot
   zurück (±5 Punkte gelten als angekommen; meldet das Ventil bis 15 min noch den Wert von vorher, kommt die Meldung
   nur verzögert). Nach **3 Fehlschlägen in Folge pausiert das betreffende Ventil 1 h** (Gateway/Batterie prüfen).
-  **Wer von Hand dreht, behält das Ventil 1 h.** Die anderen Heizkörper regeln weiter. Ohne Raumtemperatur
-  stellt HeatPilot nach 30 min einmal den **sicheren Wert 40 %** (kein Frost, kein Überheizen) und wartet.
+  Ohne Raumtemperatur stellt HeatPilot nach 30 min einmal den **sicheren Wert 40 %** und wartet.
+- **Verspätete Rückmeldung oder Handeingriff?** Unter **Heizen → Raum → Geräte** steht für jedes Ventil
+  der zuletzt gesendete Stellwert mit Uhrzeit. Meldet das Ventil innerhalb von 15 min genau einen früheren
+  Stellwert desselben Ventils zurück, kann der Befehl verzögert angekommen sein. HeatPilot regelt weiter.
+  Eine manuelle Verstellung auf genau diesen Wert lässt sich in dieser Zeit nicht sicher unterscheiden.
+  Bei einer unerklärten Abweichung von mehr als 5 Prozentpunkten nach der Bestätigung und der
+  zweiminütigen Schonfrist pausiert nur dieses Ventil für 1 h. Die Meldung zum möglichen Handeingriff
+  endet mit der Pause. Eine fehlende Bestätigung allein löst keine Handpause aus.
 - **Automatischer hydraulischer Abgleich:** Bleibt ein Raum am Anschlag unter Soll (mindestens 30 min am Tag),
   während ein anderer sein Soll mit höchstens 60 % Öffnung hält (mindestens 1 h), senkt HeatPilot dem leichten Raum
   den **Öffnungs-Deckel** um 5 Punkte je Tag – nie unter 40 %. Bleibt die Unterversorgung 3 Tage aus, gehen die

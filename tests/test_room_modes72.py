@@ -43,7 +43,9 @@ def test_off_keeps_frost_protection_and_schedule_returns_to_the_plan(tmp_path):
     assert "own" not in loop.state["climate.wz"]
 
 
-def test_temp_holds_until_the_next_phase_and_boost_ends_by_itself(tmp_path):
+def test_temp_holds_until_the_next_phase_and_boost_ends_by_itself(tmp_path, monkeypatch):
+    # Der sofortige Regeltakt beim Tastendruck gehört zum selben Zeitplan wie vstep.
+    monkeypatch.setattr("time.time", lambda: T0)
     eng, ha, loop, vp = vhouse(tmp_path)
     app = _app(eng, vp)
     vstep(eng, loop, vp, T0)
@@ -88,10 +90,11 @@ def test_device_automation_is_never_left_standing(tmp_path):
     assert ("climate", "set_hvac_mode", "climate.wz", {"hvac_mode": "heat"}) in ha.calls[n:]
 
 
-def test_tado_room_buttons_set_own_modes_and_only_temperatures_go_out(tmp_path):
+def test_tado_room_buttons_set_own_modes_and_only_temperatures_go_out(tmp_path, monkeypatch):
     """Tado: Aus = 7 °C, Boost und Manuell als Temperatur, Zeitplan = HeatPilots Plan – nie Tados Automatik oder Timer."""
     from test_control34 import MON, make, step, ts_of
 
+    monkeypatch.setattr("time.time", lambda: T0)
     tado = Room("Wz", "climate.wz", managed=True, comfort=21.0, platform="tado")
     eng, ha, ctl, loop = make(tmp_path, rooms=[tado])
     eng.states["climate.wz"] = {"state": "heat", "attributes": {"temperature": 17, "current_temperature": 20,
@@ -109,7 +112,7 @@ def test_tado_room_buttons_set_own_modes_and_only_temperatures_go_out(tmp_path):
     assert not [c for c in ha.calls if c[:2] == ("tado", "set_climate_timer") or c[3].get("hvac_mode") in ("auto", "off")]
 
 
-def test_button_shows_at_once_not_only_after_the_next_tick(tmp_path):
+def test_button_shows_at_once_not_only_after_the_next_tick(tmp_path, monkeypatch):
     """Der Knopf „Manuell“ blieb in der App bis zum nächsten Takt ungefärbt – die Anzeige kam erst mit dem Plan."""
     from test_control34 import MON, climate, make, step, ts_of
 
@@ -117,6 +120,7 @@ def test_button_shows_at_once_not_only_after_the_next_tick(tmp_path):
     climate(eng, "climate.wz", 20.0, 17.0)
     step(eng, loop, ts_of(MON, 12))
     plan = loop.rooms["climate.wz"]["desired"]
+    monkeypatch.setattr("time.time", lambda: T0)
     app = SimpleNamespace(eng=eng, control=ctl)
     run(heat_actions.run(app, "temp", {"room": "climate.wz", "temp": 23.5}))
     assert loop.rooms["climate.wz"]["own"]["mode"] == "manuell" and loop.rooms["climate.wz"]["desired"] == 23.5

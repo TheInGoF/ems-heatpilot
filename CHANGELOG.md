@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.78.4
+- Meldet ein Ventil innerhalb von 15 Minuten genau einen früheren Stellwert von HeatPilot zurück, gilt das als mögliche Verzögerung. Das Ventil bleibt in der Regelung. Auch eine fehlende Bestätigung löst keine zusätzliche Handpause mehr aus.
+- Unter **Heizen → Raum → Geräte** siehst du den letzten Stellbefehl je Heizkörper und Hinweise auf verspätete Rückmeldungen. Eine unerklärte Änderung meldet HeatPilot als möglichen Handeingriff. Die Meldung endet mit der einstündigen Pause.
+- **Wie entsteht das Ventilziel?** zeigt im Raum die Beiträge von Raummodell und Regler, den verwendeten Vorlauf und mögliche Begrenzungen. Die Berechnung der Öffnung bleibt unverändert.
+
 ## 0.78.3
 - Unter **Einstellungen → Räume → Fenster und Türen** kannst du die Lüftungspause je Raum einschalten. Ein offener Kontakt genügt. Sobald alle wieder geschlossen melden, gilt das aktuelle Heizprogramm. Der Frostschutz bei 7 °C bleibt aktiv.
 - Unter **Heizen** siehst du die Lüftungspause und schwache Batterien im jeweiligen Raum. **Einstellungen → Haus → Batterien** zeigt die Batteriestände der eingebundenen Geräte.

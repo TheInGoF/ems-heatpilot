@@ -393,7 +393,7 @@ def test_tado_cloud_entity_keeps_tado_timer_and_schedule(tmp_path):
     assert ha.calls[-1] == ("climate", "set_hvac_mode", "climate.wz", {"hvac_mode": "auto"}) and "hint" not in res
 
 
-def test_schedule_button_on_homekit_entity(tmp_path):
+def test_schedule_button_on_homekit_entity(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     from heatpilot import heat_actions
@@ -405,6 +405,8 @@ def test_schedule_button_on_homekit_entity(tmp_path):
     step(eng, loop, ts_of(MON, 12) + 60)
     assert ha.calls[-1][3] == {"temperature": 21.0}
     n = len(ha.calls)
+    # Der sofortige Regeltakt beim Tastendruck gehört zum simulierten Mittag.
+    monkeypatch.setattr(time, "time", lambda: ts_of(MON, 12) + 60)
     res = run(heat_actions.run(SimpleNamespace(eng=eng, control=ctl), "schedule", {"rooms": ["climate.wz"]}))
     # heatpilot: das eigene Climate zurück zum Plan – seit 0.75.4 gleich geschrieben, nicht erst im nächsten Takt
     assert res["done"] == ["climate.wz"] and len(ha.calls) == n + 1
