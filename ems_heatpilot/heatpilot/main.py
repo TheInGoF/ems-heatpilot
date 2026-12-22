@@ -14,15 +14,14 @@ from datetime import datetime, timedelta
 
 from aiohttp import web
 
-from . import __version__
+from . import __version__, room_lead
 from . import boiler_period, disinfect_entity, disinfect_rule, floor_limit, house_restore, watchdog
 from . import card_bridge, fixed_rooms, room_ids, room_switch, valve_device  # 0.44: feste Raumkennung, Thermostatwechsel; 0.56: Karten
 from . import live_log  # 0.50: Entscheidung von Weg B ins 30-s-Protokoll
 from . import room_heating, sensor_gone, valve_learn  # 0.45: Heizleistung vom alten Thermostat; 0.45.1
-from . import batteries, heat_stop, room_contacts, valve_leak  # 0.70: Ventil schließt nicht; 0.77: Heizsperre
+from . import batteries, heat_stop, room_contacts, room_measurements, valve_leak  # 0.70: Ventil schließt nicht; 0.77: Heizsperre
 from .app_jobs import JobsMixin
 from .backfill import run_backfill
-from . import room_lead
 from .boiler_control import BoilerControl
 from .boiler_health import BoilerHealth
 from .valve_pid_control import ValvePidControl
@@ -177,6 +176,7 @@ class App(JobsMixin):
         await room_switch.resume(eng)  # Neulernen nach einem Wechsel, das ein Neustart unterbrach
         self._build_control(eng, found, old)
         batteries.attach(eng, idx)
+        room_measurements.check(eng)
         self._restart_emsesp()
         self.status = "läuft"
 
@@ -402,7 +402,7 @@ async def live_loop(app: App) -> None:
         except Exception:  # noqa: BLE001
             log.exception("Live-Werte nicht erfasst")
         for name, step in (("Lüftungspause", room_contacts.step), ("Prüfung des Warmwasser-Solls", check_dhw),
-                           ("Batterien", batteries.step), ("Anlage", health_step),
+                           ("Raumfühler", room_measurements.step), ("Batterien", batteries.step), ("Anlage", health_step),
                            ("Kessel über HeatPilot", boiler_step),
                            ("Ventilgeführte Räume", valve_pid_step),
                            ("Desinfektion", disinfect_step), ("Heartbeat", heartbeat),

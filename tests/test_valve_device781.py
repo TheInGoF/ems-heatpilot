@@ -202,7 +202,8 @@ def test_room_temperature_selection_in_live_pid_and_history(tmp_path, monkeypatc
         assert not eng.valve_pid.state["rooms"][OLD].get("hold_until")
         if selected:
             eng.on_state(selected, None)
-            assert eng.room_reading(r)[1] is None
+            assert eng.room_reading(r)[1] == (20.5 if selected == T2 else 20.0)
+            assert r.temperature_sensor == selected
         else:
             eng.on_state(T1, state(T1, "unavailable"))
             assert eng.room_reading(r)[1] == {"min": 19, "avg": 21, "max": 23}[mode]
@@ -241,7 +242,7 @@ def test_temperature_change_preserves_valve_state_and_uses_valid_thermostats(tmp
     asyncio.run(scenario())
 
 
-def test_existing_thermostat_needs_opt_in_and_fixed_source_stays_unknown(tmp_path, monkeypatch):
+def test_existing_thermostat_needs_opt_in_and_fixed_source_uses_backup(tmp_path, monkeypatch):
     from heatpilot import card_bridge
 
     async def scenario():
@@ -255,6 +256,10 @@ def test_existing_thermostat_needs_opt_in_and_fixed_source_stays_unknown(tmp_pat
         assert not app.control.valves and not app.ha.calls
         app.eng.on_state(T2, None)
         app.eng.on_state(COUCH, state(COUCH, "unavailable", current_temperature=23))
+        (_, value, attrs), = card_bridge.rooms(app.eng, app.control)
+        assert value == 20.5 and attrs["temperature_sensor"] == T2 and attrs["temperature_fallback"]
+        app.eng.on_state(T1, None)
+        app.eng.on_state(T3, None)
         (_, value, attrs), = card_bridge.rooms(app.eng, app.control)
         assert value == "unknown" and attrs["temperature_sensor"] == T2
         async with TestClient(TestServer(make_app(app))) as client:

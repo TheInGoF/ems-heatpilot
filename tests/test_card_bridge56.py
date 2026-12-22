@@ -12,8 +12,15 @@ from types import SimpleNamespace as NS
 
 from heatpilot import card_bridge as cb
 from heatpilot import control as control_mod
+from heatpilot.discovery import Room
+from heatpilot.engine_sample import SampleMixin
 
-ROOM = NS(climate="climate.wohnzimmer", name="Wohnzimmer", heating_power=None, humidity=None, managed=True, ems=False)
+ROOM = Room("Wohnzimmer", "climate.wohnzimmer", managed=True)
+
+
+class FakeEngine(SampleMixin, NS):
+    def _val(self, eid):
+        return self.states.get(eid, {}).get("state")
 
 
 class FakeCtl:
@@ -52,8 +59,8 @@ def make_app(helper=True):
     if helper:
         states[cb.COMMAND] = {"state": ""}
     loop = NS(rooms={"climate.wohnzimmer": {"phase": "komfort", "desired": 21.0, "lead": "temp"}})
-    eng = NS(found=NS(rooms=[ROOM]), states=states, control_loop=loop, room_reading=lambda r: None,
-             _val=lambda v: None, cfg=NS(is_managing=lambda: True), store={})  # 0.62: Override im kv
+    eng = FakeEngine(found=NS(rooms=[ROOM]), states=states, control_loop=loop,
+                     cfg=NS(is_managing=lambda: True), store={})
 
     async def refresh():
         return None

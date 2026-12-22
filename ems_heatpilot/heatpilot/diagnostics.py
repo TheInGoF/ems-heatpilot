@@ -18,18 +18,18 @@ import platform
 import re
 import time
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 from .fixed_rooms import SENSORS
-from . import __version__, boiler_health, guards, valve_control
+from . import __version__, boiler_health, guards, room_measurements, valve_control
 from .discovery import BOILER_ROLES, ROLE_LABELS, THERMOSTAT_ROLES
 from .entity_map import regulator_removed
 from .engine import num
 
 LOG_RING_SIZE = 3000
 CORE_ROLES = ("flow_temp", "burner_on", "burner_power", "dhw_temp", "dhw_active")
-STALE_HOURS = 6
+STALE_HOURS = room_measurements.STALE_HOURS
 
 log = logging.getLogger(__name__)
 
@@ -103,15 +103,27 @@ def set_debug(debug: bool) -> None:
 
 # ---------------------------------------------------------------- Selbsttest
 def _age_hours(state: dict | None) -> float | None:
-    if not state:
-        return None
-    stamp = state.get("last_updated") or state.get("last_changed")
-    if not stamp:
-        return None
-    try:
-        return (datetime.now(timezone.utc) - datetime.fromisoformat(stamp)).total_seconds() / 3600
-    except ValueError:
-        return None
+    ts = room_measurements.reported(state or {})
+    return None if ts is None else (time.time() - ts) / 3600
+
+
+def _sensor_checks(eng, add):
+    f = eng.found
+    for room in f.rooms:
+        data = room_measurements.read(eng.states, room)
+        if data.stale or data.missing:
+            add("warn", "Raumfühler", room_measurements.message(room, data))
+    critical = [f.gas, *f.outdoor, f.boiler.get("flow_temp"), *f.climate_ids()]
+    for eid in filter(None, critical):
+        st = eng.states.get(eid)
+        if st is None:
+            add("error", "Sensoren", f"{eid} existiert nicht (mehr) in Home Assistant")
+            continue
+        if st.get("state") in ("unavailable", "unknown"):
+            add("warn", "Sensoren", f"{eid} ist „{st.get('state')}“")
+        age = _age_hours(st)
+        if age is not None and age > STALE_HOURS and eid != f.gas and not eid.startswith("climate."):
+            add("warn", "Sensoren", f"{eid} seit {age:.0f} h nicht aktualisiert")
 
 
 def self_check(app) -> list[dict]:
@@ -172,18 +184,7 @@ def self_check(app) -> list[dict]:
         level = "warn" if d["blocked"] or (d["last"] or {}).get("ok") is False else "ok"
         add(level, "Desinfektion", d["text"] + (f" – zurzeit gesperrt: {d['blocked']}" if d["blocked"] else ""))
 
-    critical = [f.gas, *f.outdoor, f.boiler.get("flow_temp"), *f.climate_ids()]
-    for eid in filter(None, critical):
-        st = eng.states.get(eid)
-        if st is None:
-            add("error", "Sensoren", f"{eid} existiert nicht (mehr) in Home Assistant")
-            continue
-        if st.get("state") in ("unavailable", "unknown"):
-            add("warn", "Sensoren", f"{eid} ist „{st.get('state')}“")
-        age = _age_hours(st)
-        if age is not None and age > STALE_HOURS and eid != f.gas:
-            add("warn", "Sensoren", f"{eid} seit {age:.0f} h nicht aktualisiert")
-
+    _sensor_checks(eng, add)
     for climate, temp, target, valve, _ in eng.snapshot()[1]:
         if temp is not None and not 5 <= temp <= 35:
             add("warn", "Räume", f"{climate}: Raumtemperatur {temp} °C unplausibel")
@@ -292,8 +293,7 @@ def bundle(app, hours: int = 48, now_ts: int | None = None) -> dict:
     data: dict = {
         "created": datetime.now().astimezone().isoformat(timespec="seconds"),
         "version": __version__,
-        "python": platform.python_version(),
-        "machine": platform.machine(),
+        "python": platform.python_version(), "machine": platform.machine(),
         "status": app.status,
         "configured": app.configured,
         "settings": app.cfg.to_raw(),
@@ -307,9 +307,10 @@ def bundle(app, hours: int = 48, now_ts: int | None = None) -> dict:
     since = now - hours * 3600
     data["discovered"] = eng.found.as_dict(private=False)
     data["emsesp_values"] = eng.ems
+    data["room_measurements"] = {r.climate: room_measurements.read(eng.states, r).info() for r in eng.found.rooms}
     data["entity_states"] = {
         eid: {"state": st.get("state"), "last_updated": st.get("last_updated"),
-              "attributes": {k: v for k, v in st.get("attributes", {}).items()
+              "last_reported": st.get("last_reported"), "attributes": {k: v for k, v in st.get("attributes", {}).items()
                              if k not in ("latitude", "longitude", "gps_accuracy", "entity_picture")}}
         for eid, st in eng.states.items()
         if eid in set(eng.found.all_sensor_ids()) | set(eng.found.climate_ids())
@@ -522,14 +523,14 @@ def sensor_table(eng) -> list[dict]:
     """Alle Sensoren auf einen Blick: wofür, woher, Name in HA, aktueller Wert, Stand, Zustand."""
     rows, f = [], eng.found
 
-    def ha(eid: str | None) -> dict:
+    def ha(eid: str | None, kind=None) -> dict:
         st = eng.states.get(eid or "")
         if not st:
             return {}
         a = st.get("attributes", {})
-        age = _age_hours(st)
+        age = None if kind in room_measurements.CONTACTS else _age_hours(st)
         return {"name": a.get("friendly_name"), "unit": a.get("unit_of_measurement"),
-                "value": st.get("state"), "age_min": None if age is None else round(age * 60)}
+                "value": st.get("state"), "age_min": None if age is None else int(age * 60)}
 
     def add(group, label, source, info, status=None):
         value = info.get("value")
@@ -571,7 +572,7 @@ def sensor_table(eng) -> list[dict]:
             add(g, "Thermostat (Ist / Soll)", r.thermostat, {**ha(r.thermostat), "value": f"{temp} / {target}", "unit": "°C"},
                 "fehlt" if temp is None else "ok")
         for s in r.sensors:
-            add(g, SENSORS[s["kind"]], s["entity"], ha(s["entity"]))
+            add(g, SENSORS[s["kind"]], s["entity"], ha(s["entity"], s["kind"]))
         for label, eid in (("Ventil / Heizleistung", r.heating_power), ("Temperatursensor", r.temp_sensor),
                            ("Luftfeuchte", r.humidity)):
             if eid:
@@ -587,6 +588,6 @@ def sensor_table(eng) -> list[dict]:
                 add(f"EMS-ESP {device} (nicht verwendet)", key, f"EMS-ESP {device}/{key}", {"value": value},
                     "nicht verwendet")
     for r in rows:
-        if r["status"] == "ok" and r["age_min"] is not None and r["age_min"] > STALE_HOURS * 60 and r["group"] != "Gas":
+        if r["status"] == "ok" and r["age_min"] is not None and r["age_min"] >= STALE_HOURS * 60 and r["group"] != "Gas":
             r["status"] = "veraltet"
     return rows
