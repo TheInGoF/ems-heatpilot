@@ -126,6 +126,7 @@ def test_tado_empty_restart_shelly_with_history_and_control(tmp_path, monkeypatc
             room, = (await get(client, "settings"))["room_layout"]
             assert room["id"] == rid and room["managed"] and room["devices"] == []
             room["devices"] = [{"climate": NEW, "valve_pos": POS, "lead": "ventil"}]
+            monkeypatch.setattr(type(app.cfg), "is_night_at", lambda *_: False)
             await save(client, room)
             await verify_swap(app, client, rid, stored, model)
     asyncio.run(scenario())
@@ -137,20 +138,20 @@ async def verify_swap(app, client, rid, stored, model):
     assert (r.room_id, r.name, r.comfort, r.managed) == (rid, "Wohnzimmer", 22.5, True)
     assert r.thermostat == NEW and r.climates == [NEW] and r.lead == "ventil"
     assert app.control.rooms == {NEW} and app.control.valves == {POS: r.name}
-    assert eng.room_reading(r) == (OLD, 20.5, 17, 35, 44)
+    assert eng.room_reading(r) == (OLD, 20.5, 22.5, 35, 44)
     assert not app.job and not room_identity.open_switches(store)
     assert [tuple(x) for x in store.query("SELECT * FROM room_samples")] == stored
     assert len(store.query("SELECT * FROM room_events WHERE room=?", (OLD,))) == 1
     assert eng.rooms[OLD].to_dict() == model and eng.valves[OLD].valve_n == 0
     assert valve_since.of(store, OLD) and not eng.valves[OLD].binary_dev
     heat, = (await get(client, "heat"))["rooms"]
-    assert heat["temp"] == 20.5 and heat["humidity"] == 44 and heat["target"] == 17
+    assert heat["temp"] == 20.5 and heat["humidity"] == 44 and heat["target"] == 22.5
+    assert heat["devices"][0]["target"] == 17 and heat["control"]["desired"] == 22.5
     assert not heat["tado_cloud"] and heat["thermostat"] == NEW
     assert [s["value"] for s in heat["sensors"]] == ["20.5", "44", "on", "721", "31"]
     (_, temp, card), = card_bridge.rooms(eng, app.control)
     assert temp == 20.5 and card["thermostat"] == NEW and card["sensors"] == heat["sensors"]
     # Das Ventil folgt dem separaten Fühler (20,5 °C), obwohl das TRV selbst 24 °C meldet.
-    eng.control_loop.rooms[OLD] = {"desired": 23, "phase": "Komfort"}
     assert await main.valve_pid_step(app) == 1
     assert app.ha.calls[0]["service_data"]["value"] > 35
     eng.on_state("sensor.air_temp", None)

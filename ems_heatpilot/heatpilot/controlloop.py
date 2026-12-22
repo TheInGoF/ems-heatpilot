@@ -263,7 +263,7 @@ class ControlLoop:
         self._settle_problems()
 
     def _desireds(self, ts: int, sample: dict, rooms: list[tuple], managing: bool, paused: bool,
-                  boosts: dict, only=None) -> dict[str, Desired]:
+                  boosts: dict, only=None, *, refresh=False) -> dict[str, Desired]:
         """Wunschzustand je Raum und die Anzeige dazu (``self.rooms``)."""
         from .engine import local  # spät: engine importiert dieses Modul
 
@@ -298,12 +298,13 @@ class ControlLoop:
             d = first[room.climate]
             if d.phase == "vorheizen" and not vac:  # 0.50.5: erst knapp unter dem Ziel – die Restwärme bringt den Rest
                 d = d._replace(setpoint=_clamp(heatup.preheat_sp(d.setpoint, tn[0], temp), float(room.comfort), cfg))
-            d = mold.step(st, float(room.comfort), d, reading, house_rh, t_out, ts)  # 0.75: Schimmelschutz
+            d = mold.step(st.copy() if refresh else st, float(room.comfort), d, reading, house_rh, t_out, ts)
             d = room_modes.desired(st, d, ts)  # 0.72: eigenes Climate – Zeitplan, Manuell, Aus, Boost
             normal = d.setpoint
             d = room_contacts.overlay(eng, room, st, d)
             hands = room.climate in boosts or bool(st.get("own")) or d.reason.startswith("nur jetzt")
-            heatup.track(st, d.phase, d.setpoint, d.until, temp, ts, vac, hands or bool(st.get("contact_open")))
+            if not refresh:  # Speichern ist kein zusätzlicher Messpunkt fürs Vorheizen
+                heatup.track(st, d.phase, d.setpoint, d.until, temp, ts, vac, hands or bool(st.get("contact_open")))
             desireds[room.climate] = d
             self.rooms[room.climate] = {
                 "managed": bool(room.managed), "phase": d.phase if managing else None,

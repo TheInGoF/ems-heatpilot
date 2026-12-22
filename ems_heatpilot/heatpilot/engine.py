@@ -225,6 +225,39 @@ class Engine(SampleMixin, BoilerMixin, DhwMixin, LearnMixin, SummaryMixin):
         if self.vacation.note_presence(local(ts), anyone, self._vacation_entity_state()):
             self.store.put("vacation_returned", sorted(self.vacation.returned))
 
+    def _set_wind(self, sample: dict) -> None:
+        """Die Windstärke gehört zum aktuellen Wetter und wird im Raummodell nicht gespeichert."""
+        self.wind_now = sample.get("wind")
+        for model in self.rooms.values():
+            model.wind_now = self.wind_now or 0.0
+
+    def resume_control(self, previous) -> None:
+        """Beim Neuaufbau brauchen die 30-s-Regler sofort das Raumsoll, auch wenn das TRV „Aus“ meldet.
+
+        Nur die Sollwerte bestimmen. Keine Messung, keine Schreibaufträge und keine vorzeitige
+        Bestätigungsprüfung. Den Zustand der Ventile übernimmt ValvePidControl getrennt.
+        """
+        if not self.cfg.is_managing() or not self.valve_pid.rooms():
+            return
+        loop = self.control_loop
+        ts = int(time.time())
+        loop.away_km = previous.away_km
+        sample, rooms, _ = self.snapshot()
+        self.add_solar(ts, sample)
+        self._set_wind(sample)
+        loop._desireds(ts, sample, rooms, True, loop.paused(ts), {}, refresh=True)
+        # Bei unveränderten temperaturgeführten Räumen kommt der Schreibstatus aus dem letzten
+        # regulären Takt. Ein erneutes plan() würde u. a. ihre Rückmeldefrist verkürzen.
+        for room in self.found.rooms:
+            key = room.climate
+            before, current = previous.rooms.get(key), loop.rooms[key]
+            if (not before or current["lead"] == "ventil" or not room.managed
+                    or previous.eng.found.room_of(key) != room or before.get("phase") != current["phase"]):
+                continue
+            for field in ("manual", "manual_until", "last_written", "errors", "retry_at", "valve", "valve_guided"):
+                if field in before:
+                    current[field] = before[field]
+
     def control_now(self, now_ts: int | None = None) -> None:
         """Wunschzustände sofort neu bestimmen (0.75.4) – nach einem Knopf (Boost, Soll, Betriebsart) wartet das Soll
         sonst bis zum nächsten Takt (5 min). Merkt nur vor (``ControlLoop.plan``), speichert und lernt nichts."""
@@ -264,9 +297,7 @@ class Engine(SampleMixin, BoilerMixin, DhwMixin, LearnMixin, SummaryMixin):
                 self.dhw_control.pending = None
                 log.exception("Warmwasser-Soll: Takt fehlgeschlagen")
         self.update_sleep(now_ts)  # Nachtzeiten aus dem Strom (0.36) – vor dem Wunschzustand, stündlich
-        for m in self.rooms.values():  # 0.54: Auskühlen mit dem Wind von jetzt (Steuerung, Vorschau, Kessel)
-            m.wind_now = sample.get("wind") or 0.0
-        self.wind_now = sample.get("wind")  # 0.55: für Übersicht → Jetzt
+        self._set_wind(sample)
         if self.control_loop is not None:  # Steuerung (0.34): Wunschzustände, Schreibvorgänge vormerken
             self.control_loop.plan(ts, sample, rooms)
         self.store.commit()

@@ -2,6 +2,10 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.79.1
+- Beim Hinzufügen eines Ventils regelt HeatPilot die anderen Räume ohne Unterbrechung weiter. Direkt nach dem Speichern zeigen HeatPilot und die Raumkarte wieder das gültige Raumsoll, auch wenn ein Shelly TRV lokal „Aus / 4 °C“ meldet.
+- Der nächste 30-Sekunden-Takt berücksichtigt auch das neue Ventil. Speichern allein sendet keinen Stellbefehl. Laufende Fensterpausen, manuelle Vorgaben, Boosts und ausstehende Ventilbestätigungen der unveränderten Räume bleiben erhalten.
+
 ## 0.79.0
 - Die gelernten Raumwerte und die Messhistorie bleiben beim Update und beim Thermostatwechsel erhalten. Nach einem Wechsel lernt HeatPilot die Heizwirkung des Heizkörpers schneller nach, wenn die Messungen wiederholt in dieselbe Richtung abweichen.
 - **Übersicht → Räume → Raumname** zeigt den Lernfortschritt, die gemeldete Öffnung je Heizkörper und die Genauigkeit der Temperaturprognosen nach 30, 60 und 120 Minuten. Ein Fühlerwechsel unterbricht laufende Vergleiche.

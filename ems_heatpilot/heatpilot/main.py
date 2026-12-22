@@ -265,12 +265,12 @@ class App(JobsMixin):
         eng.valve_pid = ValvePidControl(eng, self.control, eng.notifier,
                                         carry=getattr(old, "valve_pid", None))  # 0.51: ventilgeführte Räume
         eng.boiler_health = BoilerHealth(eng, eng.notifier)  # 0.76: Kesselstatus, Fehler, Anlagendruck
-        # zählt der Termin im Warmwasser-Modell (HeatPilot löst ihn aus, der letzte ist nicht eben gescheitert)? Gleich,
-        # nicht erst im nächsten 30-s-Schritt
+        # Den Desinfektionstermin auch vor dem ersten 30-s-Schritt berücksichtigen.
         cfg.disinfect_triggered = eng.disinfect_control.triggered(time.time())
         if old is not None:
             eng.watchdog, eng.heartbeat_ts = old.watchdog, old.heartbeat_ts
         if old is not None and old.control_loop is not None:
+            eng.resume_control(old.control_loop)
             old.control_loop.stop()  # ein noch laufendes apply() der alten Schleife schreibt nichts mehr
         if old is not None and old.dhw_control is not None:
             old.dhw_control.stop()
