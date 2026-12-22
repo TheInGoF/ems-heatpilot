@@ -48,7 +48,7 @@ import logging
 import time
 
 from . import boiler_entity as be
-from . import boiler_flow, plausibility
+from . import boiler_flow, flow_learning, plausibility
 from . import boiler_rule as br
 from .boiler_rule import CHECK_MAX_S, CHECK_S, EMS_FRESH_S, MAX_FAILS, Decision, _c, decide_flow, decide_heating, shown
 from .boiler_status import (ACT_DRY, ACT_FAIL, ACT_FOREIGN, ACT_PAUSE, ACT_RESUME,  # noqa: F401
@@ -246,6 +246,8 @@ class BoilerControl(BoilerStatus, BoilerWatch):
             self._resolve(ts, cur)
             self._blocked_note(ts, blocked)
             self._rejected_note(ts)
+            if not blocked:
+                target = flow_learning.adjust(self, target, ts)
         dec = self._decide(mode, ts, target, cur, blocked)
         heat_first = dec["heating"].write and dec["heating"].value is False  # aus vor dem Vorlauf
         for what in ("heating", "flow") if heat_first else ("flow", "heating"):

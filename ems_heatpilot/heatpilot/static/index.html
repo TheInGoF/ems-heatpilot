@@ -641,6 +641,15 @@ h3.st-h { font-size: var(--fs-small); font-weight: 600; color: var(--text-muted)
 .st-none { display: none; } #heat-log-box[hidden] + .st-none { display: block; margin: 0; }
 #ov-valve { border-top: 1px solid var(--border); margin-top: 12px; scroll-margin-top: 12px; }
 #ov-status { scroll-margin-top: 12px; }
+.learn-room { margin-top: 12px; line-height: 1.45; }
+.learn-line { display: grid; grid-template-columns: 1fr 1fr 1.3fr 1fr; gap: 6px; font-size: var(--fs-small); text-align: right;
+  font-variant-numeric: tabular-nums; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.learn-line.devices { grid-template-columns: 1.6fr repeat(3, 1fr); }
+.learn-line > :first-child { text-align: left; }
+.learn-line > * { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.learn-line small { display: block; color: var(--text-secondary); font-size: var(--fs-small); font-weight: normal; }
+.learn-room p, #ov-learn-flow p { font-size: var(--fs-small); margin: 8px 0; }
+.learn-band { margin-top: 10px; padding-left: 10px; border-left: 3px solid var(--series-1); }
 .ov-valve-head { justify-content: space-between; margin-top: 10px; }
 .ov-valve-head h3.sec-h { margin: 0; }
 #ov-valve .valve { border-top: 0; margin-top: 0; }
@@ -1078,6 +1087,7 @@ ul.rules li { margin: 3px 0; }
   <div class="card" id="ov-flow">
     <h2>Vorlauf</h2>
     <div class="ov-kpis" id="ov-flow-kpi"></div>
+    <div id="ov-learn-flow"></div>
     <details class="fold" id="flowstudy-box"><summary>Vorlauf-Studie: Bringt ein höherer Vorlauf etwas? Vergleich je Außentemperatur.</summary><div id="flowstudy"></div></details>
   </div>
   </div>
@@ -2242,8 +2252,10 @@ function valveCalculation(c, expanded = false) {
     `<span>Raummodell</span><b>${c.feedforward == null ? "–" : fmt(c.feedforward, 2)}</b>` +
     `<span>Aktuelle Abweichung (P)</span><b>${signed(c.p)}</b>` +
     `<span>Bisherige Abweichungen (I)</span><b>${signed(c.i)}</b>` +
+    (c.brake ? '<span>Nachwärme (' + fmt(c.anticipate_k, 2) + ' K über Soll erwartet)</span><b>−' + fmt(c.brake, 2) + '</b>' : "") +
     `<div class="sum"><span>Summe</span><b>${fmt(c.raw, 2)} %</b></div>` +
     `<div class="sum"><strong>Ventilziel</strong><b>${fmt(c.target, 0)} %</b></div></div>` +
+    (c.slow_min ? '<div class="hint">Trotz Wärme stagniert die Temperatur. Bereits nach 45 Minuten nachstellen.</div>' : "") +
     (reason ? `<b>${reason}</b>` : "") + (model ? `<div class="hint">${model}</div>` : "") +
     `<div class="hint">Verstärkung ${fmt(c.gain, 3)} · Obergrenze ${fmt(c.cap)} %</div>`);
 }
@@ -2508,6 +2520,7 @@ async function load() {
     tile("Brenner ohne Bedarf", fmt(c.overrun_min, 0), "min heute", `≈ ${fmt(c.overrun_kwh, 1)} kWh · alle Räume waren am Soll`),
   ].join("");
   $("ov-burner-seg").innerHTML = seg([["starts", "Starts"], ["overrun", "Ohne Bedarf"], ["blocked", "Wartezeit"]], OV_BURNER, "ovBurnerView");
+  $("ov-learn-flow").innerHTML = curvePanel(s.curve_learning);
   $("ov-flow-kpi").innerHTML = tile("Vorlauf-Empfehlung", fmt(s.flow_recommendation, 0), "°C", `Vorlauf-Soll ${fmt(s.flow_current_setpoint, 0)} °C` + (s.flow_calculated !== null ? ` · Regler ${fmt(s.flow_calculated, 0)} °C` : ""));
   $("ov-save-kpi").innerHTML = tile(sv.reliable ? "Ersparnis-Schätzung Heizen" : "Ersparnis Heizen (Modell lernt noch)", fmt(sv.saved_pct), "%", (sv.dhw_separated === false ? "vom gesamten Gas · " : "vom Heizgas · ") + (sv.year_kwh !== null ? `≈ ${fmt(sv.year_kwh, 0)} kWh / ${fmt(sv.year_eur, 0)} € pro Jahr` : `≈ ${fmt(sv.saved_kwh, 0)} kWh / ${fmt(sv.saved_eur, 0)} € in ${fmt(sv.span_days, 0)} Tagen`) +
       (sv.rooms_checked ? ` · Komfort je Raum geprüft (${sv.rooms_checked} Räume)` : " · Komfort nur fürs ganze Haus geprüft"));
@@ -3574,6 +3587,53 @@ const valveSwitchTip = (sw, e) => e >= sw.e_on ? "Ventil <b>an</b> (100 %)" : e 
 // mit Breite, also bei sichtbarer Übersicht), Satz, Einzelheiten. Ziel des Raumnamens in der Tabelle und von
 // „Verlauf und Ventilverhalten ›“ im Raum-Dialog; load() zeichnet den gewählten Raum mit neuen Daten neu
 let OV_VALVE = null;
+function learningPanel(r) {
+  const x = r.learning;
+  if (!x?.forecast) return "";
+  const measured = (v) => v == null ? "–" : fmt(v, 2) + " K";
+  const uncertainty = (v) => v == null ? "lernt" : "±" + fmt(v, 1) + " %";
+  const sunny = ["Ost", "Süd", "West"].filter((_, i) => x.sun[i]);
+  const enough = r.check?.ok, reason = r.check?.reasons?.join(" · ") || "Noch zu wenige Messungen";
+  const status = enough ? "Raummodell plausibel" : "Raummodell wird geprüft";
+  const fast = x.fast && enough ? "Nach Gerätewechsel · " + x.heated + " von 48 Heizschritten" : "Normales Lerntempo";
+  const quality = x.forecast.map((q) => {
+    const verdict = q.n < 24 ? "lernt" : q.mae < q.baseline ? "geringerer Fehler" : "kein Vorteil";
+    const pred = q.forecast == null ? "–" : fmt(q.forecast, 1) + " °C";
+    return '<div class="learn-line"><span>' + q.minutes + ' min<small>' + q.n + ' Vergleiche</small></span>' +
+      '<b>' + pred + '</b><span>' + measured(q.mae) + '<small>' + verdict + '</small></span><span>' + measured(q.baseline) + '</span></div>';
+  }).join("");
+  const valves = x.devices.map((d) => {
+    const values = ["warm", "near", "cold"].map((k) => {
+      const row = d.curve[k];
+      return "<span>" + (row?.mean == null ? "–" : fmt(row.mean, 0) + " %") + "<small>" + fmt(row?.hours || 0, 1) + " h</small></span>";
+    }).join("");
+    return '<div class="learn-line devices"><span>' + esc(d.name) + '</span>' + values + '</div>';
+  }).join("");
+  return '<section class="learn-room"><h3 class="sec-h">Lernfortschritt</h3>' +
+    '<span class="badge ' + (enough ? "ok" : "warn") + '">' + status + '</span> ' + (enough ? fast : esc(reason)) +
+    '<p>Geschätzte Unsicherheit<br>Heizkörper · ' + uncertainty(x.gain_pct) + ' &nbsp; Auskühlung · ' + uncertainty(x.loss_pct) + '</p>' +
+    '<p>' + (x.floor ? 'Fußbodenwärme im Raummodell' :
+    'Heizwirkung · ' + (x.changes ? x.changes + ' Anpassungen, Faktor ' + fmt(x.factor, 3) : 'noch keine Zusatzkorrektur') +
+    '<br>Nachwärme · ' + (x.tail_k == null ? x.tail_n + ' von 3 Schließvorgängen' : measured(x.tail_k) + ' aus ' + x.tail_n + ' Schließvorgängen')) +
+    '<br>Wind · ' + (x.wind ? 'genügend Daten' : 'lernt') + ' &nbsp; Sonne · ' + (sunny.join(", ") || "lernt") + '</p>' +
+    '<h3 class="sec-h">Temperaturprognose</h3>' +
+    '<div class="learn-line muted"><span>Voraus</span><span>Prognose</span><span>Fehler</span><span>Vergleich</span></div>' + quality +
+    '<p class="muted">Prognose bei gleichbleibenden Bedingungen. Mittlerer absoluter Fehler der letzten 14 Tage. Der Vergleich hält die aktuelle Temperatur konstant. Ab 24 Vergleichen zeigt HeatPilot, welche Schätzung näher lag.</p>' +
+    (valves ? '<h3 class="sec-h">Öffnung je Heizkörper</h3><div class="learn-line devices muted"><span>Gerät</span><span>Über Soll</span><span>Am Soll</span><span>Unter Soll</span></div>' +
+    valves + '<p class="muted">Mittlere gemeldete Öffnung im Heizbetrieb ab 30 Minuten je Bereich. Am Soll zählt ±0,2 °C. Die Öffnung allein sagt wenig über den Durchfluss aus.</p>' : "") + '</section>';
+}
+function curvePanel(c) {
+  if (!c) return "";
+  const head = c.active ? "Vorlaufziel aktuell " + c.active + " K niedriger" : "Keine Absenkung aktiv";
+  const lines = c.bands.map((b) => {
+    const run = b.minutes == null ? "" : " · " + fmt(b.minutes, 0) + " min Brennerlauf bei " + b.starts + " Starts";
+    return '<div class="learn-band"><b>' + b.lower + " bis unter " + (b.lower + 5) + " °C außen · " +
+      (b.trim ? "−" + b.trim + " K" : "Grundkurve") + '</b><br>' + esc(b.reason || "Sammelt Messwerte") +
+      '<br><span class="muted">' + fmt(b.hours, 1) + " von 2 h für die nächste Prüfung" + run + '</span></div>';
+  }).join("");
+  return '<h3 class="sec-h">Gelernte Heizkurve</h3><b>' + head + '</b>' + lines +
+    '<p class="muted">Bei aktiver Kesselsteuerung prüft HeatPilot, ob 1 K weniger zum Halten genügt. Die Absenkung ist auf 3 K begrenzt. Raumtemperaturen und Schutzgrenzen haben Vorrang.</p>';
+}
 function ovValve(c, scroll = true) {
   OV_VALVE = c;
   const box = $("ov-valve"), r = ((LAST_SUMMARY && LAST_SUMMARY.rooms) || []).find((x) => x.climate === c);
@@ -3585,6 +3645,7 @@ function ovValve(c, scroll = true) {
   box.hidden = false;
   box.innerHTML = `<div class="row ov-valve-head"><h3 class="sec-h">${esc(shortName(r.room || r.name || c))}</h3>` +
     `<button class="btn small" onclick="ovValveClose()">schließen</button></div>` +
+    learningPanel(r) +
     (r.valve_model ? valveHtml(r.valve_model) : '<p class="muted">Noch kein Ventilverhalten gelernt.</p>');
   if (r.valve_model) valveChart($("dlg-valve-chart"), r.valve_model);
   if (scroll) box.scrollIntoView({ block: "start" });

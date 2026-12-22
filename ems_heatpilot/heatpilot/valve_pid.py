@@ -16,7 +16,7 @@ statt ein Soll zu schreiben – das Thermostat kann dann nicht mehr zu spät sch
   die Vorsteuerung aufheben.
 * **Lernen je Raum** (in ``step``): Pendelt der Raum (mindestens ``OSC_N`` Vorzeichenwechsel des Fehlers über
   ±``OSC_BAND`` in 2 h), sinkt die Verstärkung um 20 % (bis ``GAIN_MIN``); bleibt er trotz Luft nach oben
-  ``SLOW_S`` lang mehr als ``SLOW_K`` unter dem Soll, steigt sie um 15 % (bis ``GAIN_MAX``).
+  ``SLOW_S`` lang (bei belegtem Stillstand 45 min) mehr als ``SLOW_K`` unter dem Soll, steigt sie um 15 % (bis ``GAIN_MAX``).
 * **Schreibregeln** (``decide``): nur bei Änderung ab ``DEAD_PCT``, höchstens ein Schreiben je ``GAP_S`` – ein großer
   Sprung ab ``JUMP_PCT`` sofort (wer Wärme braucht, bekommt sie sofort), ganz zu immer; eine fremde Hand hält bis
   ``hold_until``. Seit 0.74 ``DEAD_PCT`` = 5: kleinere Schritte führt ein Shelly BLU nicht aus bzw. meldet sie nicht.
@@ -76,7 +76,7 @@ def close_reason(st: dict, sp: float, temp: float) -> str | None:
 
 
 def step(st: dict, sp: float, temp: float, flow: float | None, t_out: float | None, model, ts: int,
-         hi: float = 100.0, *, trace: dict | None = None) -> float:
+         hi: float = 100.0, *, trace: dict | None = None, anticipate_k=0.0, sluggish=False) -> float:
     """Ein PID-Schritt: neuer Wunsch in % (0…``hi``). ``st`` wird fortgeschrieben (I-Anteil, Lernen)."""
     if st.get("v") != 2:  # 0.77.2: I-Anteil und Verstärkung stammen aus der alten Rückrechnung (I-023) – einmal neu
         st.update(i=0.0, gain=1.0, v=2)
@@ -87,6 +87,10 @@ def step(st: dict, sp: float, temp: float, flow: float | None, t_out: float | No
     inc, i = KP / TI_S * gain * err * dt, float(st.get("i", 0.0))
     p = KP * gain * err
     close = close_reason(st, sp, temp)
+    lead = 0.0 if close else min(0.25, max(0, anticipate_k))
+    brake = min(15.0, KP * gain * lead)
+    if lead:
+        inc = min(inc, 0)  # das erwartete Nachheizen nicht gleichzeitig wegintegrieren
     if i <= -100.0:
         i = 0.0  # nur den übergelaufenen I-Anteil verwerfen, gelernte Verstärkung behalten
     if close:
@@ -94,7 +98,7 @@ def step(st: dict, sp: float, temp: float, flow: float | None, t_out: float | No
         st["i"], out = min(i, 0.0), 0.0
     else:
         st.pop("closed_over", None)
-        base = (ff or 0.0) + p
+        base = (ff or 0.0) + p - brake
         if err > 0:
             # Auch nach einem Vorlaufsprung oder einem kürzeren Absenken muss P wirksam bleiben.
             i = max(i, -(ff or 0.0))
@@ -104,16 +108,20 @@ def step(st: dict, sp: float, temp: float, flow: float | None, t_out: float | No
     st["ts"], st["out"] = ts, round(out, 1)
     if trace is not None:
         # Dieselben Beiträge wie für den Stellwert, vor der Anpassung der Verstärkung für den nächsten Takt.
-        raw = (ff or 0.0) + p + st["i"]
+        if brake:
+            trace.update(brake=round(brake, 3), anticipate_k=lead)
+        if sluggish:
+            trace["slow_min"] = 45
+        raw = (ff or 0.0) + p + st["i"] - brake
         limit = "cap" if raw > hi else "zero" if raw < 0 else None
         trace.update(setpoint=sp, temperature=temp, error_k=round(err, 3), flow=flow, outdoor=t_out,
                      feedforward=None if ff is None else round(ff, 3), p=round(p, 3), i=round(st["i"], 3),
                      gain=gain, raw=round(raw, 3), cap=hi, limit=close or limit, target=int(round(out)))
-    _learn(st, err, out, hi, ts)
+    _learn(st, err, out, hi, ts, 2700 if sluggish else SLOW_S)
     return out
 
 
-def _learn(st: dict, err: float, out: float, hi: float, ts: int) -> None:
+def _learn(st: dict, err: float, out: float, hi: float, ts: int, slow_s=SLOW_S) -> None:
     """Verstärkung je Raum anpassen (siehe Modulbeschreibung) – Teil von ``step``."""
     gain = float(st.get("gain", 1.0))
     sign = 1 if err > OSC_BAND else -1 if err < -OSC_BAND else 0
@@ -126,7 +134,7 @@ def _learn(st: dict, err: float, out: float, hi: float, ts: int) -> None:
         st["sign"] = sign
     if err > SLOW_K and out < hi - 1.0:
         since = st.setdefault("slow_since", ts)
-        if ts - since >= SLOW_S:
+        if ts - since >= slow_s:
             gain = min(gain * GAIN_UP, GAIN_MAX)
             st["slow_since"] = ts
     else:

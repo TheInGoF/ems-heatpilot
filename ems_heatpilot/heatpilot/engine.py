@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import time
 
+from . import room_learning, flow_learning
 from . import keep_data, live_log, plausibility, preview_log, regulator, schedule, sensor_gone, sleep, valve_dry, valve_learn
 from .config import Config
 from .dhw import DhwModel
@@ -89,8 +90,8 @@ class Engine(SampleMixin, BoilerMixin, DhwMixin, LearnMixin, SummaryMixin):
             model.room = room.name  # Umbenennen in den Einstellungen gilt auch für gelernte Modelle
             self.rooms[room.climate] = model
         self.seed_room_priors()
+        self.learning = room_learning.load(self)
         # Ventilmodelle (0.39): neu oder anderer Modellstand → lernt im Takt aus der gespeicherten Historie nach.
-        # Nicht für den Heizkreis von EMS-ESP – er ist kein Thermostat mit Ventil
         self.valves: dict[str, ValveModel] = {
             r.climate: ValveModel.from_dict(store.get(f"model.valve.{r.climate}"), valve_learn.binary_device(r))
             for r in found.rooms if not r.ems and r.thermostat}
@@ -271,11 +272,12 @@ class Engine(SampleMixin, BoilerMixin, DhwMixin, LearnMixin, SummaryMixin):
         self.store.commit()
         keep_data.daily(self.store, self.cfg.keep_days, now_ts)  # 0.44: Aufbewahrung, einmal am Tag
 
+        self._observe(ts, now_ts, sample, rooms)
         step = ts - ts % int(ROOM_STEP_H * 3600)
         if self._last_room_step is None:
             self._last_room_step = step
         while self._last_room_step + int(ROOM_STEP_H * 3600) <= step:
-            self.learn_rooms(self._last_room_step, self._last_room_step + int(ROOM_STEP_H * 3600))
+            self.learn_rooms(self._last_room_step, self._last_room_step + int(ROOM_STEP_H * 3600), online=True)
             self._last_room_step += int(ROOM_STEP_H * 3600)
 
         hour = ts - ts % 3600
@@ -293,6 +295,14 @@ class Engine(SampleMixin, BoilerMixin, DhwMixin, LearnMixin, SummaryMixin):
             log.exception("Trockenlauf-Protokoll fehlgeschlagen")
         self.valve_step(ts, sample, rooms)  # Ventile (0.39): lernen und Trockenlauf – schreibt nichts
         self.save()
+
+    def _observe(self, ts, now_ts, sample, rooms):
+        try:
+            room_learning.observe(self, ts, sample, rooms)
+            flow_learning.observe(self, ts, now_ts, sample, rooms)
+        except Exception:  # noqa: BLE001 – Vorhersagen dürfen den normalen Regeltakt nicht anhalten
+            log.exception("Lernkontrolle fehlgeschlagen")
+            self.learning["curve"] = {}
 
     def valve_step(self, ts: int, sample: dict, rooms: list[tuple]) -> None:
         """Ventile (0.39): Modelle bis zum letzten Raumschritt lernen (die Historie in Abschnitten, ``learn_valves``),
@@ -347,5 +357,6 @@ class Engine(SampleMixin, BoilerMixin, DhwMixin, LearnMixin, SummaryMixin):
         for p, learner in self.persons.items():
             self.store.put(f"model.person.{p}", learner.to_dict())
         self.store.put("model.room_ext", self.room_ext)
+        self.store.put(room_learning.KV, self.learning)
         self.store.put("last_room_step", self._last_room_step)
         self.store.put("last_hour", self._last_hour)

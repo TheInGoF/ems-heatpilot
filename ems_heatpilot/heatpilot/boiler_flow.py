@@ -78,6 +78,7 @@ class Target:
     cap_off: bool = False            # Heizbetrieb aus, weil die Grenze unter 35 °C liegt (Schutz: sofort)
     opened: list = field(default_factory=list)    # 0.50.5: Räume mit offenem Ventil – keiner: sofort senken
     idle: bool = False               # kein Wärmebedarf: Heizbetrieb an, Vorlauf-Soll „nur Pumpe“ (0.46.5)
+    curve_k: int = 0  # gelernte Absenkung beim Halten, vor der Schreibprüfung
     targets: dict = field(default_factory=dict)   # 0.74.2: Soll je Raum (Name) – Soll-Sprünge für die Antipendelzeit
 
 

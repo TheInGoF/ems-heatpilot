@@ -29,7 +29,7 @@ import logging
 import time
 from typing import NamedTuple
 
-from . import balance_auto, guards, room_contacts, room_lead, room_modes, valve_pid, valve_range
+from . import balance_auto, guards, room_contacts, room_lead, room_learning, room_modes, valve_pid, valve_range
 from .dhw_rule import CHECK_MAX_S, CHECK_S, MAX_FAILS
 from .values import num
 
@@ -227,7 +227,14 @@ class ValvePidControl:
             ok = model is not None and guards.check_room(model)["ok"]
             if not opened:  # Frostschutz ohne I-Anteil des Komfortbetriebs
                 st["pid"] = pid
-            target = valve_pid.step(pid, float(sp), temp, flow, t_out, model if ok else None, ts, hi=cap, trace=trace)
+            options = {}
+            if (not opened and ok and not any(ts < _hold(saved) or current is None for _, saved, current in valves)
+                    and not getattr(self.eng, "_dhw_now", False)):
+                lead, slow = room_learning.anticipation(self.eng, room, ts, temp, float(sp))
+                if lead or slow:
+                    options = {"anticipate_k": lead, "sluggish": slow}
+            target = valve_pid.step(pid, float(sp), temp, flow, t_out, model if ok else None, ts,
+                                    hi=cap, trace=trace, **options)
             trace.update(flow_source=self.flow_source, model=ok, frost=opened)
             if not opened:
                 obs.append((room.climate, temp, float(sp), target, cap))
