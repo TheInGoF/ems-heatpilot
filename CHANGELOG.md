@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.79.0
+- Die gelernten Raumwerte und die Messhistorie bleiben beim Update und beim Thermostatwechsel erhalten. Nach einem Wechsel lernt HeatPilot die Heizwirkung des Heizkörpers schneller nach, wenn die Messungen wiederholt in dieselbe Richtung abweichen.
+- **Übersicht → Räume → Raumname** zeigt den Lernfortschritt, die gemeldete Öffnung je Heizkörper und die Genauigkeit der Temperaturprognosen nach 30, 60 und 120 Minuten. Ein Fühlerwechsel unterbricht laufende Vergleiche.
+- Bei direkter Ventilsteuerung berücksichtigt HeatPilot die gemessene Nachwärme vor Erreichen der Solltemperatur. Bleibt ein Raum trotz warmem Vorlauf zu kalt, kann der Regler früher nachstellen.
+- Beim Halten der Raumtemperatur kann HeatPilot das Vorlaufziel in Schritten von 1 K um insgesamt bis zu 3 K senken. Unter **Übersicht → Kessel → Vorlauf** siehst du die Versuche je Außentemperaturbereich. Bei zu kalten Räumen oder zu kurzen Brennerläufen kehrt HeatPilot zur Grundkurve zurück.
+
 ## 0.78.6
 - HeatPilot meldet veraltete Raumfühler nach sechs Stunden ohne neuen Messwert. Unter **Heizen → Raum** siehst du, welcher Fühler ausgefallen ist und woher die aktuelle Temperatur kommt.
 - Solange ein ausgewählter Temperaturfühler aktuelle Werte liefert, zählt die Auswahl. Fallen alle aus, verwendet HeatPilot zuerst andere Raumfühler und danach Thermostate desselben Raums. Sobald die bevorzugten Fühler wieder melden, kehrt HeatPilot automatisch zur Auswahl zurück. Das gilt auch bei einem festen Fühler.

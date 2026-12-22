@@ -1742,6 +1742,55 @@ Neue Geräte erscheinen in der Auswahl und du bestimmst, in welchen Raum sie geh
 6. Klicke auf **Speichern**. Mit **Sensor entfernen** oder **Thermostat entfernen** löst du nur die
    jeweilige Zuordnung. **Raum entfernen** nimmt den gesamten Raum aus der aktiven Liste.
 
+**Lernfortschritt und Heizkurve ab 0.79**
+
+Das Update übernimmt die gelernten Raummodelle, Messreihen und Lernschritte. Du musst keinen Raum
+neu einrichten. Beim Thermostatwechsel im bestehenden Raum beginnt die Auswertung der neuen Geräte
+neu. Wärmeverlust, Trägheit, Sonnen- und Windeinfluss lernen im bisherigen Tempo weiter.
+
+Unter **Übersicht → Räume → Raumname** findest du den Lernfortschritt.
+
+- **Heizwirkung.** Für Heizkörper prüft HeatPilot die Abweichung zwischen berechnetem und gemessenem
+  Temperaturanstieg je halber Stunde. Nach einem Gerätewechsel genügen drei passende Heizschritte mit
+  gleichgerichtetem Fehler. Das gilt höchstens 14 Tage und für die ersten 48 geeigneten Heizschritte.
+  Sonst müssen sieben von acht Fehlern in die gleiche Richtung zeigen. Ab 0,05 K mittlerer Abweichung
+  (Median) darf sich der Heizkoeffizient zusätzlich um höchstens 2 % je Schritt ändern, später um 1 %.
+  Der gesamte Zusatzfaktor bleibt zwischen 0,8 und 1,25. Die üblichen Plausibilitätsprüfungen gelten
+  weiterhin. Offene Kontakte, Fühlerwechsel, Ersatzwerte und Warmwasserladungen setzen die zusätzliche
+  Anpassung aus. Räume mit Fußbodenheizung behalten ihr bisheriges Lernverfahren.
+- **Unsicherheit.** Die Prozentwerte für Heizkörper und Auskühlung schätzen die Streuung der gelernten
+  Koeffizienten aus den bisherigen Messfehlern. Kleinere Werte sprechen für eine genauere Schätzung.
+  Für Sonne und Wind siehst du, ob genügend Daten vorliegen.
+- **Temperaturprognose.** HeatPilot schreibt Wetter, Vorlauf, Heizbetrieb und Ventilöffnung für 30, 60
+  und 120 Minuten fort. Jede Prognose wird vorab gespeichert und einmal mit der späteren Raumtemperatur
+  verglichen. Die Tabelle zeigt den mittleren absoluten Fehler der letzten 14 Tage. Als Vergleich dient
+  die Temperatur zum Zeitpunkt der Vorhersage. Ab 24 Vergleichen erscheint die Bewertung. Auch spätere
+  Änderungen des Heizbetriebs beeinflussen den Fehler. Bei einem Fühlerwechsel, einer Messlücke oder
+  einem offenen Kontakt verwirft HeatPilot die laufenden Vergleiche.
+- **Öffnung je Heizkörper.** Bei warmem Vorlauf erfasst HeatPilot für jedes Ventil getrennt die mittlere
+  gemeldete Öffnung über, am und unter dem Soll. Der mittlere Bereich reicht von −0,2 bis +0,2 K.
+  Ab 30 Minuten je Bereich erscheint ein Wert. Zwei Shelly TRV im selben Raum erhalten weiterhin ein
+  gemeinsames Raumziel. Unterschiedliche Rückmeldungen sind sichtbar. Aus der Öffnung allein lässt
+  sich der Wasserdurchfluss nicht ablesen.
+- **Nachwärme.** Wenn die Öffnung eines warmen Heizkörpers von mindestens 20 % auf höchstens 5 % fällt
+  und niedrig bleibt, misst HeatPilot den weiteren Temperaturanstieg über 15 Minuten. Ab drei geeigneten
+  Schließvorgängen zählt der Median der letzten 20, begrenzt auf 0,25 K. Steigt die Temperatur kurz vor
+  dem Soll, kann die direkte Ventilsteuerung die Öffnung um bis zu 15 Prozentpunkte verringern.
+  Bei 0,2 K über Soll schließt das Ventil weiterhin.
+
+**Übersicht → Kessel → Vorlauf** zeigt die gelernte Absenkung in Außentemperaturbereichen von 5 K.
+Wenn HeatPilot Räume und Kessel steuert, prüft es beim Halten im Komfortbetrieb, ob 1 K weniger
+genügt. Pro Schritt zählen mindestens zwei Stunden mit bestätigtem Vorlaufziel, wenigstens 15 Minuten
+Brennerlauf und höchstens 0,1 K Temperaturdefizit. Die Absenkung ist auf insgesamt 3 K begrenzt.
+Der Mindestvorlauf von 35 °C im Heizbetrieb, die erforderliche Wärmeabnahme, alle Schutzgrenzen
+und die Wartezeit beim Senken bleiben wirksam. Beim Aufheizen, bei Warmwasserladung, fehlenden
+Messwerten oder offenen Kontakten setzt HeatPilot den Versuch aus.
+
+Sinkt ein Raum im Haltebetrieb mehr als 0,2 K unter Soll, gilt wieder die Grundkurve. Gleiches gilt
+bei kurzen Brennerläufen im Prüfzeitraum (unter sechs Minuten je Start ab drei Starts oder mehr als
+25 % kürzer als zuvor ab zwei Starts). Dann pausiert der Versuch im betroffenen Bereich 24 Stunden.
+Nach 14 Tagen ohne passende Messungen verfällt die Absenkung.
+
 **Veraltete Messwerte und Ersatzfühler ab 0.78.6**
 
 Nach sechs Stunden ohne neue Meldung zählt ein Messwert als veraltet. HeatPilot berücksichtigt
@@ -1838,7 +1887,9 @@ In Home Assistant steht die Rechnung im Attribut `valve_calculation` des HeatPil
   Beobachten), sonst mit dem gemessenen Vorlauf; läuft die Summe an den Anschlag, hält der I-Anteil, statt
   zurückgerechnet zu werden. Vorher stand das Ventil bei ruhendem Kessel weit offen und beim Heizen fast zu. Die **Verstärkung lernt je Raum**: Pendelt der Raum (4
   Vorzeichenwechsel über ±0,15 K in 2 h), sinkt sie um 20 %; bleibt er trotz Luft nach oben 90 min mehr als 0,3 K
-  unter Soll, steigt sie um 15 % (0,3–3,0). **Über dem Soll zu** (seit 0.74): ab 0,2 K über dem Soll schließt das
+  unter Soll, steigt sie um 15 % (0,3–3,0). Seit 0.79 genügen bei direkter Ventilsteuerung 45 Minuten,
+  wenn bei warmem Vorlauf und unverändertem Soll weniger als 0,1 K Anstieg gemessen wurde.
+  **Über dem Soll zu** (seit 0.74): ab 0,2 K über dem Soll schließt das
   Ventil, auch wenn die Vorsteuerung noch Öffnung will. Seit 0.78.2 löst der Schließbefehl dann
   im nächsten 30-Sekunden-Takt auch ein noch unbestätigtes Öffnen ab. Pausen gelten weiterhin.
   Seit 0.78.5 wartet das Ventil danach, bis die Temperatur unter das aktuelle Soll fällt. Der I-Anteil

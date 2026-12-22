@@ -175,6 +175,12 @@ Maximum. Unter **Temperaturfühler einbeziehen** kannst du Raumfühler und Therm
 Ein Raum kann auch leer bleiben oder nur Temperatur, Luftfeuchte, CO₂, Luftqualität und die Zustände
 von Fenster- und Türkontakten anzeigen.
 
+**Lernfortschritt ab 0.79** findest du unter **Übersicht → Räume → Raumname**. Die gelernten
+Raumwerte bleiben erhalten. Nach einem Thermostatwechsel passt HeatPilot die Heizwirkung gezielt an.
+Du siehst die Öffnungen je Heizkörper, die gemessene Nachwärme und wie genau die Prognosen für
+30, 60 und 120 Minuten waren. Unter **Übersicht → Kessel → Vorlauf** zeigt HeatPilot, ob beim
+Halten eine niedrigere Vorlauftemperatur genügt.
+
 Ab 0.78.6 warnt HeatPilot nach sechs Stunden ohne neuen Messwert. Fallen alle gewählten
 Temperaturfühler aus, nutzt es andere Fühler oder Thermostate desselben Raums. Unter
 **Heizen → Raum** siehst du, welcher Ersatzfühler aktiv ist. Sobald der gewählte Fühler

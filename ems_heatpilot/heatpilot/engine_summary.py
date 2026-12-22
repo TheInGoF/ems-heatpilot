@@ -16,6 +16,7 @@ import time
 from collections import Counter
 from datetime import datetime, timedelta
 
+from . import room_learning, flow_learning
 from . import advice, analysis, flowstudy, guards, model_card, readiness, weekly
 from .presence import arrival_unknown, short_trip
 from .values import aware, flag, local, midnight, num, parse_time
@@ -157,7 +158,7 @@ class SummaryMixin:
                 {**self.rooms[c].summary(t_out if t_out is not None else 5.0, self.cfg.max_flow_temp),
                  "temp": temp, "target": target, "valve": valve, "humidity": hum,
                  "check": room_checks[c], **ext[c],
-                 # seit 0.39: Schlüssel und Ventilverhalten (Kennlinie, Sprungantwort, Güte, Text)
+                 "learning": room_learning.summary(self, c, now_ts),
                  "climate": c, "valve_model": self.valve_info(c, now_ts)}
                 for c, temp, target, valve, hum in rooms if c in self.rooms
             ],
@@ -173,7 +174,7 @@ class SummaryMixin:
             },
             "advice": self.tado_advice(),
             "ignored": self.ignored(),
-            "flow_study": self.flow_study(),
+            "flow_study": self.flow_study(), "curve_learning": flow_learning.summary(self, now_ts),
             "schedule": {"learned": self.schedule_learned, "effective": self.eff.as_dict(),
                          # bei Steuerung heatpilot wäre Lernen aus Tado zirkulär: der Wochenplan gilt
                          "learning": self.cfg.learn_schedule and not self.cfg.is_managing()},

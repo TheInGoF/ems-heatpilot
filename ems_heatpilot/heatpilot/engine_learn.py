@@ -21,7 +21,7 @@ import time
 from collections import deque
 from datetime import datetime, timedelta
 
-from . import indoor_mean, plausibility, room_stats_learn, schedule, sleep, valve_learn
+from . import indoor_mean, plausibility, room_learning, room_stats_learn, schedule, sleep, valve_learn
 from .models import DAILY_MIN_HOURS, ROOM_STEP_H, RoomModel
 from .valve_model import ValveModel
 from .values import local, midnight
@@ -157,8 +157,8 @@ class LearnMixin:
                 busy.discard(climate)
         self.store.commit()
 
-    def learn_rooms(self, start: int, end: int, only: set[str] | None = None) -> None:
-        sys_rows = {
+    def _system_rows(self, start, end):
+        return {
             r["ts"]: r
             for r in self.store.query(
                 "SELECT ts, flow, heating, burner_on, dhw, pump_mod, t_out, vacation, away_long, sun_e, sun_s, sun_w, "
@@ -166,6 +166,9 @@ class LearnMixin:
                 (start, end),
             )
         }
+
+    def learn_rooms(self, start: int, end: int, only: set[str] | None = None, *, online=False) -> None:
+        sys_rows = self._system_rows(start, end)
         busy = (self.__dict__.get("_room_busy") or set()) if only is None else set()  # lernt gerade neu (0.42.1)
         for climate, model in self.rooms.items():
             if (only is not None and climate not in only) or climate in busy:
@@ -210,7 +213,8 @@ class LearnMixin:
             t_out = sum(outs) / len(outs)
             solar = tuple(sum(v[i] for v in suns) / len(suns) for i in range(3)) if suns else None
             known = [v for v in valves if v is not None]
-            if known:
+            mixed = online and room_learning.mixed(self, climate, start, end)
+            if known and (not mixed or climate in self.room_ext):
                 ext = self.ext_heat_step(climate, model, start, end, t0, t1, dt_h, heat, floor_in, t_out, solar,
                                          sum(overs) / len(overs), sum(known) / len(known), max(known),
                                          heat_q=model.heat_input(parts))
@@ -218,9 +222,13 @@ class LearnMixin:
                 self._room_valve_prev.pop(climate, None)
                 ext = climate in self.room_ext
             # Fenster offen o. ä., Urlaub oder alle lange weg, Fremdwärme: Estrich nachführen, aber nicht lernen
-            update = abs(t1 - t0) <= 2.0 and not vacation and not ext
-            model.learn(t0, t1, heat, t_out, dt_h, floor_input=floor_in, update=update, solar=solar, parts=parts,
-                        wind=sum(winds) / len(winds))
+            update = abs(t1 - t0) <= 2.0 and not vacation and not ext and not mixed
+            previous, count = model.rls, model.rls.updates
+            effect = model.a * model.heat_input(parts) * dt_h if online else 0
+            error = model.learn(t0, t1, heat, t_out, dt_h, floor_input=floor_in, update=update, solar=solar,
+                                parts=parts, wind=sum(winds) / len(winds))
+            if online and previous is model.rls and previous.updates > count and len(known) == len(rows):
+                room_learning.calibrate(self, climate, model, start, end, error, effect, solar)
 
     def ext_heat_step(self, climate: str, model: RoomModel, start: int, end: int, t0: float, t1: float,
                       dt_h: float, heat_input: float, floor_input: float, t_out: float,
