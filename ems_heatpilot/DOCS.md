@@ -1742,6 +1742,14 @@ Neue Geräte erscheinen in der Auswahl und du bestimmst, in welchen Raum sie geh
 6. Klicke auf **Speichern**. Mit **Sensor entfernen** oder **Thermostat entfernen** löst du nur die
    jeweilige Zuordnung. **Raum entfernen** nimmt den gesamten Raum aus der aktiven Liste.
 
+**Ein weiteres Ventil hinzufügen ab 0.79.1**
+
+Beim Speichern der Raumzuordnung berechnet HeatPilot die Raumsollwerte sofort. Ein direkt
+gesteuertes Shelly TRV kann in Home Assistant weiterhin „Aus / 4 °C“ anzeigen. Für die Regelung
+gilt die Temperatur unter **Heizen → Raum**. Die Öffnung wird im nächsten 30-Sekunden-Takt
+geprüft, auch wenn der nächste reguläre Messpunkt noch mehrere Minuten entfernt ist.
+Eine Lüftungspause oder die Betriebsart „Aus“ hält den Frostschutz im jeweiligen Raum aktiv.
+
 **Lernfortschritt und Heizkurve ab 0.79**
 
 Das Update übernimmt die gelernten Raummodelle, Messreihen und Lernschritte. Du musst keinen Raum
