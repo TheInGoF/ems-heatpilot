@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.78.5
+- Nach der Nachtabsenkung und dem Frostschutz können direkt gesteuerte Heizkörper wieder öffnen, sobald Wärme fehlt. Bei geschlossenem Ventil sammeln sich keine weiteren negativen Reglerwerte durch Übertemperatur an. HeatPilot korrigiert übergelaufene Werte automatisch. Raumdaten und gelernte Modelle bleiben erhalten.
+- Ab 0,2 °C über Soll schließt das Ventil weiterhin. Es öffnet danach erst wieder unter Soll. Unter **Heizen → Raum → Wie entsteht das Ventilziel?** siehst du, wenn HeatPilot auf das Abkühlen wartet.
+- Im Diagnose-ZIP stehen die aktuelle Ventilrechnung und die Rückmeldungen je Gerät. Das Schreibprotokoll umfasst den gewählten Zeitraum, auch bei mehr als 200 Einträgen.
+
 ## 0.78.4
 - Meldet ein Ventil innerhalb von 15 Minuten genau einen früheren Stellwert von HeatPilot zurück, gilt das als mögliche Verzögerung. Das Ventil bleibt in der Regelung. Auch eine fehlende Bestätigung löst keine zusätzliche Handpause mehr aus.
 - Unter **Heizen → Raum → Geräte** siehst du den letzten Stellbefehl je Heizkörper und Hinweise auf verspätete Rückmeldungen. Eine unerklärte Änderung meldet HeatPilot als möglichen Handeingriff. Die Meldung endet mit der einstündigen Pause.

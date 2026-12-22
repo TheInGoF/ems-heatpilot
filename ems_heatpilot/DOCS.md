@@ -1814,6 +1814,11 @@ In Home Assistant steht die Rechnung im Attribut `valve_calculation` des HeatPil
   unter Soll, steigt sie um 15 % (0,3–3,0). **Über dem Soll zu** (seit 0.74): ab 0,2 K über dem Soll schließt das
   Ventil, auch wenn die Vorsteuerung noch Öffnung will. Seit 0.78.2 löst der Schließbefehl dann
   im nächsten 30-Sekunden-Takt auch ein noch unbestätigtes Öffnen ab. Pausen gelten weiterhin.
+  Seit 0.78.5 wartet das Ventil danach, bis die Temperatur unter das aktuelle Soll fällt. Der I-Anteil
+  sinkt während dieser Zeit nicht weiter. Beim Aufheizen kann eine negative Korrektur höchstens den
+  Beitrag des Raummodells ausgleichen. So bleibt die aktuelle Temperaturabweichung wirksam, auch wenn
+  der Vorlauf steigt. Alte I-Anteile von −100 Prozentpunkten oder weniger werden automatisch auf null
+  gesetzt. Die gelernte Verstärkung und das Raummodell bleiben erhalten.
 - **Schreibregeln:** nur bei Änderung ab 5 Punkten (seit 0.74, vorher 3 – kleinere Schritte führte der Shelly oft
   nicht aus), ganz zu immer, höchstens ein Schreiben je 5 min – Sprünge ab 15 Punkten sofort
   (schont Motor und Batterie). Die Regeln gelten einzeln für jedes zugewiesene Ventil. HeatPilot schreibt

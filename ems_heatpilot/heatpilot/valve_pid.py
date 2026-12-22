@@ -11,7 +11,9 @@ statt ein Soll zu schreiben – das Thermostat kann dann nicht mehr zu spät sch
   stand das Ventil fast zu (Flur 06./07.12.2026: 99 % bei kaltem Kessel, 5–12 % beim Heizen, Raum 1 K unter Soll –
   I-023). Seit 0.74 ist das Ventil
   ``OVER_K`` über dem Soll zu – die Vorsteuerung hielt es sonst einen Spalt offen, der Raum forderte weiter Wärme an
-  und hielt den Kessel am Laufen (Flur, 31.10./01.11.: 151 min über Soll).
+  und hielt den Kessel am Laufen (Flur, 31.10./01.11.: 151 min über Soll). Seit 0.78.5 läuft I beim
+  erzwungenen Schließen nicht weiter ins Minus. Erst unter Soll wieder öffnen. Dort darf I höchstens
+  die Vorsteuerung aufheben.
 * **Lernen je Raum** (in ``step``): Pendelt der Raum (mindestens ``OSC_N`` Vorzeichenwechsel des Fehlers über
   ±``OSC_BAND`` in 2 h), sinkt die Verstärkung um 20 % (bis ``GAIN_MIN``); bleibt er trotz Luft nach oben
   ``SLOW_S`` lang mehr als ``SLOW_K`` unter dem Soll, steigt sie um 15 % (bis ``GAIN_MAX``).
@@ -19,7 +21,7 @@ statt ein Soll zu schreiben – das Thermostat kann dann nicht mehr zu spät sch
   Sprung ab ``JUMP_PCT`` sofort (wer Wärme braucht, bekommt sie sofort), ganz zu immer; eine fremde Hand hält bis
   ``hold_until``. Seit 0.74 ``DEAD_PCT`` = 5: kleinere Schritte führt ein Shelly BLU nicht aus bzw. meldet sie nicht.
 
-Der Zustand je Raum ist ein JSON-fähiges dict {i, ts, out, gain, xs, sign, slow_since, v} und läuft über
+Der Zustand je Raum ist ein JSON-fähiges dict {i, ts, out, gain, xs, sign, slow_since, closed_over, v} und läuft über
 ``valve_pid_control`` (kv) weiter.
 """
 
@@ -60,6 +62,19 @@ def over_setpoint(sp: float, temp: float) -> bool:
     return temp - sp >= OVER_K - 1e-9
 
 
+def close_reason(st: dict, sp: float, temp: float) -> str | None:
+    """Nach dem Schließen wegen Übertemperatur erst unter Soll wieder öffnen (Hysterese).
+
+    Bis 0.78.4 konnte I im geschlossenen Zustand weit unter −100 fallen. Eine reguläre negative
+    Korrektur ist kleiner als die volle Öffnung (Vorsteuerung ≤ 100, P < 0). Auch beim Übernehmen
+    eines solchen Altstands darf die Vorsteuerung einen noch warmen Raum nicht sofort aufheizen.
+    """
+    if over_setpoint(sp, temp):
+        return "over"
+    old = st.get("v") == 2 and float(st.get("i", 0.0)) <= -100.0
+    return "waiting" if temp >= sp and (st.get("closed_over") or old) else None
+
+
 def step(st: dict, sp: float, temp: float, flow: float | None, t_out: float | None, model, ts: int,
          hi: float = 100.0, *, trace: dict | None = None) -> float:
     """Ein PID-Schritt: neuer Wunsch in % (0…``hi``). ``st`` wird fortgeschrieben (I-Anteil, Lernen)."""
@@ -71,11 +86,18 @@ def step(st: dict, sp: float, temp: float, flow: float | None, t_out: float | No
     ff = feedforward(model, sp, flow, t_out)
     inc, i = KP / TI_S * gain * err * dt, float(st.get("i", 0.0))
     p = KP * gain * err
-    close = over_setpoint(sp, temp)
-    if close:  # ab 0,2 K auch bei Rundungsfehlern in der Differenz
-        st["i"], out = min(i + inc, 0.0), 0.0
+    close = close_reason(st, sp, temp)
+    if i <= -100.0:
+        i = 0.0  # nur den übergelaufenen I-Anteil verwerfen, gelernte Verstärkung behalten
+    if close:
+        st["closed_over"] = True
+        st["i"], out = min(i, 0.0), 0.0
     else:
+        st.pop("closed_over", None)
         base = (ff or 0.0) + p
+        if err > 0:
+            # Auch nach einem Vorlaufsprung oder einem kürzeren Absenken muss P wirksam bleiben.
+            i = max(i, -(ff or 0.0))
         # Anti-Windup (0.77.2): I läuft höchstens bis an den Rand der Sättigung – zurückgerechnet wird er nie
         st["i"] = min(i + inc, max(i, hi - base)) if inc > 0 else max(i + inc, min(i, -base))
         out = max(0.0, min(base + st["i"], hi))
@@ -83,10 +105,10 @@ def step(st: dict, sp: float, temp: float, flow: float | None, t_out: float | No
     if trace is not None:
         # Dieselben Beiträge wie für den Stellwert, vor der Anpassung der Verstärkung für den nächsten Takt.
         raw = (ff or 0.0) + p + st["i"]
-        limit = "over" if close else "cap" if raw > hi else "zero" if raw < 0 else None
+        limit = "cap" if raw > hi else "zero" if raw < 0 else None
         trace.update(setpoint=sp, temperature=temp, error_k=round(err, 3), flow=flow, outdoor=t_out,
                      feedforward=None if ff is None else round(ff, 3), p=round(p, 3), i=round(st["i"], 3),
-                     gain=gain, raw=round(raw, 3), cap=hi, limit=limit, target=int(round(out)))
+                     gain=gain, raw=round(raw, 3), cap=hi, limit=close or limit, target=int(round(out)))
     _learn(st, err, out, hi, ts)
     return out
 

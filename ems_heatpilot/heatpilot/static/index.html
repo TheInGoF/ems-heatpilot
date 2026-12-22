@@ -2210,7 +2210,9 @@ function valveCalculation(c, expanded = false) {
   const signed = (v) => (v > 0 ? "+" : "") + fmt(v, 2);
   const flow = c.flow == null ? "Vorlauf unbekannt" : (c.flow_source === "target" ? "Vorlaufziel " : "Vorlauf gemessen ") + fmt(c.flow) + " °C";
   const outside = c.outdoor == null ? "Außentemperatur unbekannt" : "außen " + fmt(c.outdoor) + " °C";
-  const reason = { over: "Ab 0,2 °C über Soll schließt das Ventil.", zero: "Die Summe liegt unter 0 %.",
+  const reason = { over: "Ab 0,2 °C über Soll schließt das Ventil.",
+                   waiting: "Das Ventil bleibt geschlossen, bis die Raumtemperatur unter das Soll fällt.",
+                   zero: "Die Summe liegt unter 0 %.",
                    cap: "Die Öffnung ist auf " + fmt(c.cap) + " % begrenzt." }[c.limit];
   const model = c.feedforward == null ? (c.model ? "Für die Vorsteuerung fehlen geeignete Temperaturwerte." : "Der Regler hat kein nutzbares Raummodell.") : "";
   return wrap(`<div class="hint">${c.frost ? "Frostschutz · " : ""}Ist ${fmt(c.temperature, 2)} °C · Soll ${fmt(c.setpoint, 2)} °C<br>${flow} · ${outside}</div>` +
