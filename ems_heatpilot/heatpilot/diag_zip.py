@@ -101,7 +101,7 @@ def build(app, hours: int = DEFAULT_H, now_ts: float | None = None) -> bytes:
         return diag_short.scrub(app, text)
 
     files: dict[str, str] = {"00-kurzbericht.txt": diag_short.text(app, min(hours, 24), now)}
-    data = diagnostics.bundle(app, hours)
+    data = diagnostics.bundle(app, hours, now_ts=now)
     files["log.txt"] = _log_text(data.pop("log", []))
     eng = app.eng
     if eng is not None:

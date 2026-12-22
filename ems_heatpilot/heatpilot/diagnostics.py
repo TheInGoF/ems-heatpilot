@@ -286,7 +286,7 @@ def _rows(eng, sql: str, params: tuple = ()) -> list[dict]:
     return [dict(r) for r in eng.store.query(sql, params)]
 
 
-def bundle(app, hours: int = 48) -> dict:
+def bundle(app, hours: int = 48, now_ts: int | None = None) -> dict:
     """Alles zur Fehlersuche – ohne GPS-Koordinaten und Zugangsdaten."""
     eng = app.eng
     data: dict = {
@@ -303,7 +303,8 @@ def bundle(app, hours: int = 48) -> dict:
     }
     if eng is None:
         return data
-    since = int(time.time()) - hours * 3600
+    now = int(time.time()) if now_ts is None else now_ts
+    since = now - hours * 3600
     data["discovered"] = eng.found.as_dict(private=False)
     data["emsesp_values"] = eng.ems
     data["entity_states"] = {
@@ -332,7 +333,9 @@ def bundle(app, hours: int = 48) -> dict:
     data["person_samples"] = _rows(eng, "SELECT * FROM person_samples WHERE ts >= ? ORDER BY ts", (since,))
     data["hourly"] = _rows(eng, "SELECT * FROM hourly WHERE ts >= ? ORDER BY ts", (since - 5 * 86400,))
     data["burner_events"] = _rows(eng, "SELECT * FROM burner_events WHERE ts >= ? ORDER BY ts", (since,))
-    data["control_log"] = eng.store.control_log(200)  # Steuerung (0.34): Schreibvorgänge
+    data["control_log"] = _rows(eng, "SELECT * FROM control_log WHERE ts BETWEEN ? AND ? ORDER BY ts DESC, rowid DESC",
+                                (since, now))
+    data["valve_pid"] = _safe(lambda: eng.valve_pid.as_dict()) if getattr(eng, "valve_pid", None) else None
     data["preview_log"] = eng.store.preview_log(since)  # Trockenlauf (0.37): Plan und Ist je Stunde
     data["valve_dry_log"] = eng.store.valve_dry_log(since)  # Ventile im Trockenlauf (0.39)
     data["valve_subst"] = _rows(eng, "SELECT * FROM valve_subst WHERE ts >= ? ORDER BY ts", (since,))  # Ersatzwerte

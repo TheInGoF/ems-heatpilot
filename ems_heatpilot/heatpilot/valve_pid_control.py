@@ -193,7 +193,8 @@ class ValvePidControl:
         temp = reading[1] if reading else None
         active = sp is not None and not paused and managing
         stopping = opened and (temp is None or temp >= room_contacts.FROST_C)
-        close = active and (stopping or (temp is not None and valve_pid.over_setpoint(float(sp), temp)))
+        pid = {} if opened else st.get("pid", {})
+        close = active and (stopping or (temp is not None and valve_pid.close_reason(pid, float(sp), temp) is not None))
         for valve, saved, current in valves:
             if saved.get("echo") and ts - saved["echo"]["ts"] > ARRIVE_S:
                 saved.pop("echo")
@@ -224,7 +225,8 @@ class ValvePidControl:
         else:
             model = self.eng.rooms.get(room.climate)
             ok = model is not None and guards.check_room(model)["ok"]
-            pid = {} if opened else st.setdefault("pid", {})  # Frostschutz ohne I-Anteil des Komfortbetriebs
+            if not opened:  # Frostschutz ohne I-Anteil des Komfortbetriebs
+                st["pid"] = pid
             target = valve_pid.step(pid, float(sp), temp, flow, t_out, model if ok else None, ts, hi=cap, trace=trace)
             trace.update(flow_source=self.flow_source, model=ok, frost=opened)
             if not opened:
@@ -254,7 +256,7 @@ class ValvePidControl:
         if chk and not (close and chk["value"] > 0 or resume and chk["value"] == 0):
             saved["why"] = prefix + f"Warte auf Bestätigung für {chk['value']} %"
         elif d.write or chk:
-            reason = "Lüftungspause" if stopping else ("Über Soll, Ventil schließen" if close else d.why)
+            reason = "Lüftungspause" if stopping else ("Soll erreicht, Ventil schließen" if close else d.why)
             saved["why"] = prefix + d.why if stopping else prefix + reason
             actual = f"{temp:g} °C" if temp is not None else "unbekannt"
             why = f"{reason} · Ist {actual} · Soll {sp:g} °C ({info.get('phase') or '–'})"
