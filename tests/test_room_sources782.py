@@ -17,7 +17,7 @@ CONTACTS = [{"kind": "door", "entity": DOOR}, {"kind": "window", "entity": WINDO
 
 
 @pytest.mark.parametrize("mode,expected", [("avg", 59 / 3), ("min", 19), ("max", 20.1)])
-def test_mixed_selection_live_replay_pid_restart_and_no_unselected_fallback(tmp_path, monkeypatch, mode, expected):
+def test_mixed_selection_live_replay_pid_restart_and_room_fallback(tmp_path, monkeypatch, mode, expected):
     async def scenario():
         app = await start(tmp_path, monkeypatch)
         selected = [T2, COUCH, FENSTER]
@@ -40,8 +40,15 @@ def test_mixed_selection_live_replay_pid_restart_and_no_unselected_fallback(tmp_
         eng.on_state(FENSTER, state(FENSTER, "heat", current_temperature=88))
         assert eng.room_reading(room)[1] == 19
         eng.on_state(T2, None)
+        # Ab 0.78.6 erst bei Ausfall der gesamten Auswahl die übrigen Raumfühler verwenden.
+        backup = {"avg": 20.5, "min": 18, "max": 23}[mode]
+        assert eng.room_reading(room)[1] == backup
+        (_, value, attrs), = card_bridge.rooms(eng, app.control)
+        assert value == backup and attrs["temperature_sources"] == selected
+        assert attrs["temperature_fallback"] and attrs["temperature_used"] == [T1, T3]
+        eng.on_state(T1, None)
+        eng.on_state(T3, None)
         assert eng.room_reading(room)[1] is None
-        assert eng.states[T1] and eng.states[T3]  # beide bewusst abgewählt
         (_, value, attrs), = card_bridge.rooms(eng, app.control)
         assert value == "unknown" and attrs["temperature_sources"] == selected
         assert await main.valve_pid_step(app, NOW + 30) == 0 and len(seen) == 1

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.78.6
+- HeatPilot meldet veraltete Raumfühler nach sechs Stunden ohne neuen Messwert. Unter **Heizen → Raum** siehst du, welcher Fühler ausgefallen ist und woher die aktuelle Temperatur kommt.
+- Solange ein ausgewählter Temperaturfühler aktuelle Werte liefert, zählt die Auswahl. Fallen alle aus, verwendet HeatPilot zuerst andere Raumfühler und danach Thermostate desselben Raums. Sobald die bevorzugten Fühler wieder melden, kehrt HeatPilot automatisch zur Auswahl zurück. Das gilt auch bei einem festen Fühler.
+- Alte Feuchtewerte werden durch aktuelle Messungen im Raum ersetzt, sofern vorhanden. Ohne Ersatz bleibt der Wert unbekannt. Die Warnung erscheint auch in Home Assistant und geht an die eingestellten Benachrichtigungsziele.
+
 ## 0.78.5
 - Nach der Nachtabsenkung und dem Frostschutz können direkt gesteuerte Heizkörper wieder öffnen, sobald Wärme fehlt. Bei geschlossenem Ventil sammeln sich keine weiteren negativen Reglerwerte durch Übertemperatur an. HeatPilot korrigiert übergelaufene Werte automatisch. Raumdaten und gelernte Modelle bleiben erhalten.
 - Ab 0,2 °C über Soll schließt das Ventil weiterhin. Es öffnet danach erst wieder unter Soll. Unter **Heizen → Raum → Wie entsteht das Ventilziel?** siehst du, wenn HeatPilot auf das Abkühlen wartet.

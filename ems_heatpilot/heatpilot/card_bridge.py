@@ -39,7 +39,6 @@ import unicodedata
 
 from . import control as control_mod
 from . import heat_actions, mold, override, room_contacts, room_lead, room_modes
-from .values import num
 
 log = logging.getLogger(__name__)
 
@@ -84,11 +83,12 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
     out, names = [], room_entities(eng.found.rooms)
     for i, r in enumerate(eng.found.rooms):
         st = eng.states.get(getattr(r, "thermostat", r.climate)) or {}
-        a, reading = st.get("attributes", {}), eng.room_reading(r)
+        a = st.get("attributes", {})
+        reading, sources = eng.room_details(r)
         c = (loop.rooms if loop else {}).get(r.climate) or {}
         b, v = boosts.get(r.climate), vps.get(r.climate) or {}
         airing = room_contacts.paused(eng, r)
-        temp = reading[1] if reading else (None if getattr(r, "fixed", False) else a.get("current_temperature"))
+        temp = reading[1] if reading else None
         # 0.77.2: ohne Temperatur „unknown“ – einen leeren Zustand lehnt HA ab (HTTP 400, Arbeitszimmer 1259× bis 05.12.)
         out.append((names[r.climate], "unknown" if temp is None else temp, {
             "friendly_name": f"HeatPilot {r.name}", "icon": "mdi:thermostat", "unit_of_measurement": "°C",
@@ -97,11 +97,11 @@ def rooms(eng, ctl) -> list[tuple[str, object, dict]]:
             "target": room_lead.valve_setpoint(eng, r, a.get("temperature")),
             "valve": reading[3] if reading else eng._val(r.heating_power),
             "room_id": getattr(r, "room_id", None), "thermostat": getattr(r, "thermostat", r.climate),
-            "sensors": eng.room_sensors(r) if getattr(r, "sensors", None) else [],
+            **sources,
             "temperature_mode": getattr(r, "temperature_mode", "avg"),
             "temperature_sensor": getattr(r, "temperature_sensor", None),
             "temperature_sources": getattr(r, "temperature_sources", None),
-            "humidity": reading[4] if reading else num(a.get("current_humidity")), "modes": a.get("hvac_modes") or [],
+            "humidity": reading[4] if reading else None, "modes": a.get("hvac_modes") or [],
             "managed": bool(r.managed), "lead": c.get("lead"), "phase": c.get("phase"), "desired": c.get("desired"),
             "next_change": c.get("next_change"), "next_phase": c.get("next_phase"), "ems": bool(r.ems),
             "managing": managing, "manual": bool(c.get("manual")), "manual_until": c.get("manual_until"),

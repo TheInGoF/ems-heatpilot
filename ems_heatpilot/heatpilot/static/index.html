@@ -2040,9 +2040,12 @@ function roomTile(r) {
   const contactText = open.length ? open.map((k) => k === "door" ? "Tür" : "Fenster").join(" + ") + " offen"
     : contacts.some((s) => !["on", "off"].includes(s.value)) ? "Kontakt unbekannt" : "";
   const right = r.thermostat === null ? "" : r.boost ? `<span class="left">noch ${leftText(r.boost.left_min)}</span>` : off ? `<span class="pw">${ICON.off}</span>` : "";
+  const warning = r.temperature_fallback || r.humidity_fallback ? "Ersatzfühler aktiv"
+    : r.stale_sensors?.length ? "Messwert veraltet" : r.missing_sensors?.length ? "Messwert fehlt" : "";
   return `<button class="rtile soll${off ? " off" : ""}" style="--t-fg:${col.fg};--t-bg:${col.bg}" onclick="openDlg('room','${esc(r.climate)}')">` +
     `<div class="top">${hum}${right}</div>` +
     `<div><div class="big">${big}</div><h3>${esc(shortName(r.name))}</h3><div class="state">${roomState(r)}</div>${contactText ? `<div class="state"><b>${contactText}</b></div>` : ""}` +
+    (warning ? `<div class="state"><b>${warning}</b></div>` : "") +
     (r.batteries?.some((b) => b.low) ? '<div class="state"><b>Batterie schwach</b></div>' : "") + "</div></button>";
 }
 // Dialoge: Boost, Zeitplan, Ausschalten, Raum – geschaltet wird erst mit dem Knopf im Dialog
@@ -2132,6 +2135,22 @@ function batteryPanel(rows, house = false) {
       (b.low ? '<b class="msg-err">Batterie schwach – bitte wechseln oder aufladen</b>' : "") + "</div>";
   }).join("") + "</div>";
 }
+function measurementInfo(r) {
+  const names = (ids) => ids.map((id) => esc(r.devices?.find((d) => d.climate === id)?.name || id)).join(", ");
+  const lines = [];
+  if (r.temperature_fallback || r.humidity_fallback) lines.push("<b>Ersatzfühler aktiv</b>");
+  if (r.temperature_used?.length) lines.push("Temperatur von " + names(r.temperature_used));
+  else if (r.devices?.length || r.sensors?.some((s) => s.kind === "temperature")) lines.push("Keine aktuelle Raumtemperatur");
+  if (r.humidity_fallback) lines.push("Luftfeuchte von " + names(r.humidity_used));
+  if (r.stale_sensors?.length) {
+    const ids = r.stale_sensors.filter((id) => !r.sensors?.some((s) => s.entity === id));
+    const count = r.stale_sensors.length;
+    lines.push((count === 1 ? "Ein Fühler meldet" : count + " Fühler melden") + " seit mindestens 6 h keinen neuen Wert.");
+    if (ids.length) lines.push(names(ids));
+  }
+  if (r.missing_sensors?.length) lines.push("Kein gültiger Messwert · " + names(r.missing_sensors));
+  return `<div class="warnbox ctl-info fr-id">${lines.join("<br>")}</div>`;
+}
 function roomDlg(r) {
   if (!r) return "<h2>Raum</h2><p>Nicht mehr vorhanden.</p>";
   const source = r.temperature_mode === "sensor" ? "Fester Fühler · " + r.temperature_sensor :
@@ -2139,7 +2158,9 @@ function roomDlg(r) {
   const rule = source && (r.temperature_sensor || (r.sensors || []).some((s) => s.kind === "temperature") || (r.devices || []).length > 1)
     ? `<div class="ctl-info fr-id">Raumtemperatur · ${esc(source)}${r.temperature_sources?.length ? " · " + r.temperature_sources.length + " ausgewählt" : ""}${r.temp == null ? " · kein gültiger Messwert" : ""}</div>` : "";
   const pause = r.contact_paused ? '<div class="ctl-info"><b>Lüftungspause · Frostschutz 7 °C</b><br>Das eingestellte Soll gilt wieder, sobald alle Fenster und Türen geschlossen melden.</div>' : "";
-  const sensors = pause + rule + (r.sensors?.length ? sensorList(r) : "") + (r.batteries?.length ? batteryPanel(r.batteries) : "");
+  const warning = r.stale_sensors?.length || r.missing_sensors?.length || r.temperature_fallback || r.humidity_fallback;
+  const sensors = pause + rule + (warning ? measurementInfo(r) : "") +
+    (r.sensors?.length ? sensorList(r) : "") + (r.batteries?.length ? batteryPanel(r.batteries) : "");
   if (r.thermostat === null || (!r.ems && (!r.managed || !managing()) && (r.lead === "ventil" || r.platform === "shelly"))) {
     const hint = r.thermostat === null ? "Ohne Thermostat · nur Anzeige" : "Ventilsteuerung in diesem Raum inaktiv";
     return `<h2>${esc(r.name)}</h2><p>${hint}</p>${sensors}` +
@@ -2175,7 +2196,8 @@ function ctlInfo(r) {
         const status = vp?.valves?.[d.valve_pos];
         const selected = r.temperature_sources?.includes(d.climate) || r.temperature_sensor === d.climate;
         return `<div class="ctl-info"><b>${esc(shortName(d.name))}</b>${d.controller ? " (Raumregler)" : ""}` +
-          `<br>${fmt(d.temp)} °C${selected ? " · ausgewählt" : ""}` +
+          `<br>${r.stale_sensors?.includes(d.climate) ? "Temperatur veraltet" : fmt(d.temp) + " °C"}` +
+          (r.temperature_used?.includes(d.climate) ? " · verwendet" : selected ? " · ausgewählt" : "") +
           (d.valve_pos ? (d.valve == null ? " · Ventil nicht erreichbar" : " · Ventil " + fmt(d.valve, 0) + " %") : "") +
           (status?.last ? `<br>Zuletzt gesendet um ${clock(status.last.ts * 1000)} · ${fmt(status.last.value, 0)} %` : "") +
           (status?.echo ? `<br>Um ${clock(status.echo.ts * 1000)} passten ${fmt(status.echo.value, 0)} % zu einem früheren Befehl.` : "") +
@@ -4348,7 +4370,12 @@ const SENSOR_LABELS = { temperature: "Temperatur", humidity: "Luftfeuchte", co2:
 const sensorValue = (kind, v, unit) => v == null || ["unavailable", "unknown"].includes(v) ? "nicht erreichbar"
   : ["window", "door"].includes(kind) ? ({ on: "offen", off: "geschlossen" }[v] || v) : [v, unit].filter(Boolean).join(" ");
 function sensorList(r) {
-  return r.sensors.map((s) => `<div class="ctl-info fr-id">${SENSOR_LABELS[s.kind]} · ${esc(sensorValue(s.kind, s.value, s.unit))}${r.temperature_sources?.includes(s.entity) || r.temperature_sensor === s.entity ? " · ausgewählt" : ""} <span class="muted">${esc(s.entity)}</span></div>`).join("");
+  return r.sensors.map((s) => {
+    const value = s.stale ? "veraltet" : sensorValue(s.kind, s.value, s.unit);
+    const used = r.temperature_used?.includes(s.entity) || r.humidity_used?.includes(s.entity);
+    const selected = r.temperature_sources?.includes(s.entity) || r.temperature_sensor === s.entity;
+    return `<div class="ctl-info fr-id">${SENSOR_LABELS[s.kind]} · ${esc(value)}${used ? " · verwendet" : selected ? " · ausgewählt" : ""}<br><span class="muted">${esc(s.entity)}</span></div>`;
+  }).join("");
 }
 function fixedTiles() {
   const tiles = SET.layout.map((r, i) => {
@@ -4483,13 +4510,14 @@ function attachedThermostat(d, i) {
     "</div></details></div>";
 }
 function temperatureHint(r) {
-  if (r.temperature_mode === "sensor") return "Nur der gewählte Fühler zählt. Bei Ausfall bleibt die Raumtemperatur unbekannt.";
+  const backup = "Bei Ausfall oder nach 6 h ohne Meldung nutzt HeatPilot andere Fühler im Raum und wechselt automatisch zurück.";
+  if (r.temperature_mode === "sensor") return "Der gewählte Fühler hat Vorrang. " + backup;
   if (r.temperature_sources) return r.temperature_sources.length
-    ? "Nur markierte Fühler mit gültigem Messwert zählen. Fallen alle aus, bleibt die Temperatur unbekannt."
+    ? "Solange mindestens ein markierter Fühler aktuell ist, zählen nur markierte Fühler. " + backup
     : "Bitte mindestens einen Fühler markieren oder zur Automatik zurückkehren.";
   return r.sensors.some((s) => s.kind === "temperature")
-    ? "Automatik · Gültige Raumfühler zählen. Nur wenn alle ausfallen, verwendet HeatPilot die Thermostate."
-    : "Automatik · HeatPilot verwendet die Temperaturen der Thermostate oder den gewählten Raumregler.";
+    ? "Automatik · Erst separate Raumfühler, dann die Thermostate. Werte ab 6 h ohne Meldung zählen nicht mehr."
+    : "Automatik · HeatPilot verwendet den Raumregler oder die Thermostate. Werte ab 6 h ohne Meldung zählen nicht mehr.";
 }
 function temperatureField(r) {
   const sources = [...r.sensors.filter((s) => s.kind === "temperature").map((s) => s.entity), ...r.devices.map((d) => d.climate)];
@@ -4497,7 +4525,7 @@ function temperatureField(r) {
   const choices = [["avg", "Durchschnitt"], ["min", "Minimum"], ["max", "Maximum"]];
   for (const id of sources) {
     const e = ENT.find((it) => it.id === id);
-    choices.push([id, "Nur " + (e?.name && e.name !== id ? e.name + " · " : "") + id]);
+    choices.push([id, "Bevorzugt " + (e?.name && e.name !== id ? e.name + " · " : "") + id]);
   }
   if (r.temperature_mode === "sensor" && !sources.includes(current)) choices.unshift([current, "Fühler entfernt · bitte neu wählen"]);
   return `<div class="field"><label for="fr-temperature">Maßgebende Raumtemperatur</label><select class="sel" id="fr-temperature">` +
@@ -4519,7 +4547,7 @@ function temperatureSources(r) {
     const label = e?.name || id;
     return `<label class="fr-source"><input type="checkbox" data-source="${esc(id)}"${selected.includes(id) ? " checked" : ""}>` +
       `<span>${esc(label)}<small>${trv ? "Thermostat" : "Raumfühler"}${label !== id ? " · " + esc(id) : ""}</small></span>` +
-      `<b>${temp == null ? "–" : fmt(Number(temp)) + " °C"}</b></label>`;
+      `<b>${e?.stale ? "veraltet" : temp == null ? "–" : fmt(Number(temp)) + " °C"}</b></label>`;
   });
   return `<div id="fr-sources"${r.temperature_mode === "sensor" ? " hidden" : ""}>` +
     (rows.length || r.temperature_sources ? `<div class="fr-line"><b>Temperaturfühler einbeziehen</b>` +
@@ -4538,7 +4566,7 @@ function drawRoom() {
   const sensors = (contacts) => r.sensors.map((s, i) => {
     if (contacts !== ["window", "door"].includes(s.kind)) return "";
     const e = ENT.find((x) => x.id === s.entity);
-    return `<div class="fr-box"><div class="fr-line"><div><b>${SENSOR_LABELS[s.kind]} · ${esc(sensorValue(s.kind, e?.state, e?.unit))}</b>` +
+    return `<div class="fr-box"><div class="fr-line"><div><b>${SENSOR_LABELS[s.kind]} · ${e?.stale ? "veraltet" : esc(sensorValue(s.kind, e?.state, e?.unit))}</b>` +
       `<div class="fr-id">${e?.name && e.name !== s.entity ? esc(e.name) + " · " : ""}${esc(s.entity)}</div></div><button class="btn small" onclick="removeDevice('sensors',${i})">Sensor entfernen</button></div></div>`;
   }).join("");
   $("room-table").innerHTML = `<div class="fr-room"><div class="form-grid">` +

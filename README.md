@@ -175,6 +175,11 @@ Maximum. Unter **Temperaturfühler einbeziehen** kannst du Raumfühler und Therm
 Ein Raum kann auch leer bleiben oder nur Temperatur, Luftfeuchte, CO₂, Luftqualität und die Zustände
 von Fenster- und Türkontakten anzeigen.
 
+Ab 0.78.6 warnt HeatPilot nach sechs Stunden ohne neuen Messwert. Fallen alle gewählten
+Temperaturfühler aus, nutzt es andere Fühler oder Thermostate desselben Raums. Unter
+**Heizen → Raum** siehst du, welcher Ersatzfühler aktiv ist. Sobald der gewählte Fühler
+wieder meldet, wechselt HeatPilot automatisch zurück.
+
 Unter **Fenster und Türen** kannst du die Heizung für diesen Raum beim Lüften pausieren.
 Ein offener Kontakt genügt. Sobald alle Kontakte wieder geschlossen melden, heizt HeatPilot
 nach dem aktuellen Programm weiter. Der Frostschutz bei 7 °C bleibt aktiv.

@@ -1724,11 +1724,11 @@ Neue Geräte erscheinen in der Auswahl und du bestimmst, in welchen Raum sie geh
 3. Unter **Raumsensoren** wählst du Typ und Entität und klickst auf **Sensor hinzufügen**. Wiederhole
    das für jeden weiteren Sensor. Bei der Luftfeuchte zählt das Mittel der gültigen Raumfühler.
    CO₂ und Luftqualität zeigen den aktuellen Zustand unter **Heizen**.
-4. Wähle oben **Maßgebende Raumtemperatur**. Mit **Nur …** bestimmt genau dieser Raumfühler
-   oder dieses Thermostat die Temperatur. Fällt der Fühler aus, bleibt der Wert unbekannt.
+4. Wähle oben **Maßgebende Raumtemperatur**. Mit **Bevorzugt …** hat ein bestimmter Raumfühler
+   oder ein bestimmtes Thermostat Vorrang, solange ein aktueller Messwert vorliegt.
    Bei **Durchschnitt** (Standard), **Minimum** oder **Maximum** kannst du unter **Temperaturfühler
    einbeziehen** einzelne Raumfühler und Heizkörperthermostate markieren. Es zählen nur gültige
-   Messungen der markierten Geräte. Fallen alle aus, bleibt die Raumtemperatur unbekannt.
+   Messungen der markierten Geräte, solange mindestens eines davon einen aktuellen Wert liefert.
    Bei 19 °C am Tisch und 19,9 bzw. 20,1 °C an zwei Shelly TRV ergeben sich gerundet
    19,7 °C im Durchschnitt, 19 °C als Minimum und 20,1 °C als Maximum.
    **Zurück zur Automatik** stellt die bisherige Auswahl wieder her. Dann zählen zuerst die
@@ -1741,6 +1741,33 @@ Neue Geräte erscheinen in der Auswahl und du bestimmst, in welchen Raum sie geh
    Aktiviere bei Bedarf **Heizung bei offenem Fenster oder offener Tür pausieren** für diesen Raum.
 6. Klicke auf **Speichern**. Mit **Sensor entfernen** oder **Thermostat entfernen** löst du nur die
    jeweilige Zuordnung. **Raum entfernen** nimmt den gesamten Raum aus der aktiven Liste.
+
+**Veraltete Messwerte und Ersatzfühler ab 0.78.6**
+
+Nach sechs Stunden ohne neue Meldung zählt ein Messwert als veraltet. HeatPilot berücksichtigt
+auch unveränderte Werte, wenn Home Assistant dafür eine neue Meldezeit liefert (`last_reported`).
+Fehlt sie, zählt die letzte Aktualisierung oder Änderung. Ein eigener Messzeitpunkt des Sensors
+(z. B. `time` bei Tado) kann zeigen, dass der Wert älter ist. Ohne verwertbare Zeitangabe kann
+HeatPilot das Alter nicht bestimmen. Fehlende, nicht verfügbare und unplausible Temperaturen
+scheiden sofort aus. Fenster und Türen dürfen tagelang denselben Zustand melden.
+
+Fallen der bevorzugte Fühler oder alle markierten Fühler aus, sucht HeatPilot im selben Raum
+zuerst nach anderen separaten Raumfühlern. Erst danach kommt der Raumregler zum Zug, dann die
+Heizkörperthermostate. Durchschnitt, Minimum und Maximum gelten auch für die Ersatzwerte.
+Bei einem festen Fühler bildet HeatPilot aus mehreren Ersatzwerten den Durchschnitt.
+Sobald wieder eine gewählte Quelle aktuell ist, gilt die ursprüngliche Auswahl automatisch.
+Einstellungen, bisherige Messungen und gelernte Raumdaten bleiben erhalten.
+
+Für die Luftfeuchte zählen aktuelle Raumfühler, ersatzweise die Feuchtewerte der zugeordneten
+Geräte. Ohne gültige Quelle bleibt der jeweilige Wert unbekannt. CO₂ und Luftqualität zeigt
+HeatPilot je Fühler an und kennzeichnet veraltete Werte.
+
+Unter **Heizen → Raum** siehst du den Ausfall und die verwendeten Fühler. In Home Assistant
+steht die Warnung unter `binary_sensor.heatpilot_problem` im Attribut `reasons`.
+Unter **Einstellungen → Haus → Benachrichtigungen** wählst du bei Bedarf ein Ziel fürs Handy.
+Die Attribute `temperature_used` und `humidity_used` am HeatPilot-Raumsensor nennen die
+tatsächlich verwendeten Quellen. `temperature_fallback` und `humidity_fallback` zeigen an,
+ob Ersatz aktiv ist. `stale_sensors` und `missing_sensors` listen betroffene Entitäten auf.
 
 **Lüftungspause ab 0.78.3** wirkt bei „HeatPilot steuert“ in Räumen mit „macht mit“.
 HeatPilot prüft die Kontakte im Live-Takt von etwa 30 Sekunden. Sobald mindestens ein Kontakt

@@ -47,7 +47,7 @@ from pathlib import Path
 from aiohttp import web
 
 from .config import CONTROL_MODES, DHW_MODES, DISINFECT_DAYS, FIELDS, PRESET_MAX, WEEKDAYS, Config
-from . import fixed_rooms, valve_device
+from . import fixed_rooms, room_measurements, valve_device
 from .discovery import BOILER_ROLES, ROLE_LABELS, THERMOSTAT_ROLES, Registry, climate_info, is_air_conditioner
 from . import advice, certificate, control as control_mod, controlloop, diagnostics, live, preview, preview_log, readiness, web_guest
 from . import boiler_entity, boiler_rule, boiler_status, dhw_control, dhw_entity, entity_map, notify, valve_control
@@ -218,15 +218,15 @@ def make_app(app) -> web.Application:
         if app.eng is None:
             return json_response([])
         idx = Registry.of(await app.registry()).lookup()
-        reg = idx.entity
+        reg, now = idx.entity, time.time()
         out = []
         for eid, st in sorted(app.eng.states.items()):
             if eid.split(".", 1)[0] not in PICK_DOMAINS:
                 continue
             a = st.get("attributes", {})
             out.append({
-                "id": eid,
-                "name": a.get("friendly_name") or eid,
+                "id": eid, "name": a.get("friendly_name") or eid,
+                "stale": eid.startswith(("sensor.", "climate.")) and room_measurements.stale(st, now),
                 "unit": a.get("unit_of_measurement"),
                 "device_class": a.get("device_class"),
                 "sensor_kinds": fixed_rooms.sensor_kinds(eid, a),
@@ -374,25 +374,26 @@ def make_app(app) -> web.Application:
         for r in eng.found.rooms:
             st = eng.states.get(r.thermostat) or {}
             a = st.get("attributes", {})
-            reading = eng.room_reading(r)
+            reading, sources = eng.room_details(r)
             devices = []
             for d in r.devices:
                 ds = eng.states.get(d["climate"]) or {}
                 da = ds.get("attributes", {})
                 devices.append({"climate": d["climate"], "name": da.get("friendly_name", d["climate"]),
                                 "mode": ds.get("state"), "action": da.get("hvac_action"),
-                                "temp": da.get("current_temperature"), "target": da.get("temperature"),
+                                "temp": None if d["climate"] in sources["stale_sensors"] else room_measurements.device_temperature(ds),
+                                "target": da.get("temperature"),
                                 "valve": num(eng._val(d.get("valve_pos") or d.get("heating_power"))),
                                 "valve_pos": d.get("valve_pos"), "platform": d.get("platform"),
                                 "controller": bool(r.controller and d["climate"] == r.thermostat)})
             rooms.append({
                 "climate": r.climate, "name": r.name, "mode": st.get("state"),
                 "action": a.get("hvac_action"),
-                "temp": reading[1] if reading else (None if r.fixed else a.get("current_temperature")),
+                "temp": reading[1] if reading else None,
                 "target": room_lead.valve_setpoint(eng, r, a.get("temperature")),
                 "valve": reading[3] if reading else eng._val(r.heating_power),
-                "humidity": reading[4] if reading else a.get("current_humidity"),
-                "room_id": r.room_id, "thermostat": r.thermostat, "sensors": eng.room_sensors(r),
+                "humidity": reading[4] if reading else None,
+                "room_id": r.room_id, "thermostat": r.thermostat, **sources,
                 "contact_paused": room_contacts.paused(eng, r),
                 "batteries": [b for b in getattr(eng, "batteries", []) if r.climate in b["rooms"]],
                 "temperature_mode": r.temperature_mode, "temperature_sensor": r.temperature_sensor,
@@ -404,8 +405,7 @@ def make_app(app) -> web.Application:
                 "platform": r.platform, "tado_cloud": bool(ctl and ctl.is_tado(r.thermostat)),
                 "ems": r.ems,  # 0.36.3: Heizkreis von EMS-ESP – Bedienung gesperrt
                 "climates": r.climates, "devices": devices,
-                "control": ctl_rooms.get(r.climate),
-                "valve_model": eng.valve_info(r.climate, int(time.time())),  # 0.39: Ventilverhalten (Raum-Dialog)
+                "control": ctl_rooms.get(r.climate), "valve_model": eng.valve_info(r.climate, int(time.time())),
             })
         return {"rooms": rooms, "limits": {"temp_min": control_mod.TEMP_MIN, "temp_max": control_mod.TEMP_MAX,
                                            "dur_min": control_mod.DUR_MIN, "dur_max": control_mod.DUR_MAX,
