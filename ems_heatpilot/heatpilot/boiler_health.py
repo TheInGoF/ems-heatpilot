@@ -43,7 +43,7 @@ CLEAR_K = 0.2           # Druck wieder in Ordnung ab PRESS_LOW + so viel
 LOW_HOLD_S = 600        # so lange unter PRESS_LOW, bevor gemeldet wird
 FAULT_HOLD_S = 60       # so lange muss eine Störungsmeldung stehen
 REFILL_EVERY_S = 300    # so oft nach einer Nachfüllung suchen (Takt der Messwerte) …
-REFILL_RULE = 2         # neue Regel in ``refill``: die Liste einmal aus allen Messwerten neu aufbauen
+REFILL_RULE = 3         # neue Regel in ``refill``: die Liste einmal aus allen Messwerten neu aufbauen
 REFILL_KEEP = 200       # so viele Nachfüllungen merken
 LOSS_EVERY_S = 3600     # Verlust so oft neu rechnen
 LOSS_WARN = 0.05        # bar/Tag
@@ -169,6 +169,8 @@ class BoilerHealth:
         self.eng, self.notifier, self.store = eng, notifier, eng.store
         self.state: dict = dict(self.store.get(KV) or {})
         self._saved = repr(self.state)
+        if self.state.get("refill_rule") != REFILL_RULE:
+            self.state["refill_ts"] = 0  # neue Regel: Liste gleich im ersten Schritt neu aufbauen, nicht erst nach 5 min
 
     def step(self, now: float | None = None) -> None:
         """Im 30-s-Takt: Codes, Fehler und Druck lesen und auswerten."""

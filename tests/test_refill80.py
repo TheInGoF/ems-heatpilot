@@ -1,7 +1,7 @@
 """Nachfüllen erkennen. 0.80: langsames Füllen (23.12.2026, 1,0 → 1,6 bar in 2 min, stand in keiner Liste).
 0.80.1: Der Druck muss höher bleiben – das Anlaufen der Pumpe (+0,3 bar) stand viermal als Füllung im PDF."""
 
-from heatpilot import refill
+from heatpilot import boiler_health as bh, refill
 from test_anlage76 import events, make, sample
 
 T0 = 1_795_000_000
@@ -63,6 +63,21 @@ def test_pump_start_the_day_after_a_filling_is_not_a_second_one():
     assert [(h["from"], h["to"]) for h in refill.find(points(rows))] == [(0.7, 1.5)]
 
 
+def test_pump_running_all_day_after_a_filling_is_not_a_second_one():
+    """Wie am 21.11.2026: nachts Pumpe aus mit 0,1 bar, um 7:20 gefüllt, dann lief die Pumpe bis 21:20 durch."""
+    night = [(m, 0.1, 0, 26) for m in range(-60, 0, 5)]
+    fill = [(0, 0.4, 1, 18), (5, 0.4, 1, 25), (10, 1.7, 1, 30)]
+    day = [(m, 1.7, 1, 45) for m in range(15, 14 * 60, 5)]
+    rows = [*cycle(-1500, 1, 0.1), *night, *fill, *day, *cycle(14 * 60, 3, 1.4)]
+    assert [(h["from"], h["to"]) for h in refill.find(points(rows))] == [(0.4, 1.7)]
+
+
+def test_second_filling_the_next_day_still_counts():
+    rows = [*cycle(-1440, 1, 0.2), (0, 0.5, 1, 35), (5, 1.1, 1, 32)]
+    rows += [(m, 1.1, 1, 40) for m in range(10, 20 * 60, 5)] + [(m, 1.7, 1, 38) for m in range(20 * 60, 24 * 60, 5)]
+    assert [(h["from"], h["to"]) for h in refill.find(points([*rows, *cycle(24 * 60, 3, 1.4)]))] == [(0.5, 1.1), (1.1, 1.7)]
+
+
 def test_filled_during_a_gap():
     before = cycle(-1440, 1, 0.2)
     assert len(refill.find(points([*before, (0, 0.5, 1, 35), (5, 0.5, 1, 35), (600, 1.4, 1, 35)]))) == 1
@@ -100,7 +115,9 @@ def test_new_rule_rebuilds_the_list_once_without_events(tmp_path):
 
     filled(0, 0.5, 1.5)
     filled(10, 0.6, 1.5)
-    health.state["refills"] = [{"ts": T0 + 5 * DAY, "from": 0.9, "to": 1.2}]  # aus 0.80.0: nur die Pumpe
+    old = {"refills": [{"ts": T0 + 5 * DAY, "from": 0.9, "to": 1.2}], "refill_ts": T0 + 12 * DAY - 60}  # aus 0.80.0
+    store.put(bh.KV, old)
+    health = bh.BoilerHealth(health.eng, health.notifier)  # Neustart eine Minute nach der letzten Suche
     health.step(T0 + 12 * DAY)
     assert [(r["from"], r["to"]) for r in health.state["refills"]] == [(0.5, 1.5), (0.6, 1.5)]
     assert events(store, "refill") == []

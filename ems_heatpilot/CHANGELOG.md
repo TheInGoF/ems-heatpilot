@@ -2,6 +2,10 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.80.4
+- **Druckverlauf:** Eine Füllung steht nicht mehr zweimal in der Liste. Lief die Pumpe nach dem Füllen über 12 Stunden durch, zählte HeatPilot dieselbe Füllung beim ersten Ausschalten noch einmal (21.11., 07:25 und 21:25 Uhr).
+- **Druckverlauf:** Nach einem Update mit neuer Erkennung ist die Liste gleich nach dem Start neu berechnet, nicht erst nach bis zu 5 Minuten.
+
 ## 0.80.3
 - **Drehregler am Kessel:** Übernimmt der Kessel die Heiztemperatur nicht, akzeptiert HeatPilot seinen Wert jetzt dauerhaft – ohne neue Versuche bei jeder Grenze und ohne Meldung. Der Drehregler ist die Rückfallebene, wenn HeatPilot oder EMS-ESP ausfällt. HeatPilot fordert trotzdem nie mehr als deine maximale Vorlauftemperatur an.
 

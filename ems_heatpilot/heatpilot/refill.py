@@ -11,6 +11,9 @@ Eine Füllung braucht zweierlei:
    * sofort, wenn der Druck ``CLEAR_BAR`` über dem höchsten Wert der 24 h davor liegt,
    * sonst nach 24 h, wenn tiefster **und** höchster Druck um ``LASTS_BAR`` gestiegen sind.
 
+   Der Wert vor dem Anstieg muss nach der letzten Füllung liegen (seit 0.80.4): Lief die Pumpe danach über 12 h durch, verglich
+   das erste Ausschalten mit dem Wert vor dem Füllen – eine Füllung stand zweimal da (21.11.2026, 07:25 und 21:25).
+
    Verglichen wird auf „Pumpe an“ umgerechnet (``PUMP_BAR``); der erste Messwert nach jedem Pumpenwechsel zählt nicht.
 """
 
@@ -106,8 +109,8 @@ def find(points: list[tuple], marks: list[dict] = ()) -> list[dict]:
             if key == running["pump"] and p[1] > running["to"] and (source or p[0] - running["ts"] <= SETTLE_S):
                 running["to"] = p[1]
             continue
-        if source is None:
-            continue
+        if source is None or (out and source[0] < out[-1]["ts"]):
+            continue  # Vergleichswert von vor der letzten Füllung: ihr Anstieg zählt nicht noch einmal
         if rise is None or p[0] - rise["ts"] > WINDOW_S:
             rise = {"start": source[0], "from": source[1], "first": int(p[0])}
         rise["ts"] = p[0]
