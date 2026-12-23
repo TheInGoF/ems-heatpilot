@@ -141,8 +141,9 @@ function limitHtml(b) {
     if (v.current === null) return statusLine("off", `${name}: vom Kessel nicht gemeldet`);
     const now = `${name}: ${fmt(v.current, 0)} ${unit}`;
     if (v.want === null) return statusLine("off", `${now} (Wert des Kessels, nicht begrenzt)`);
-    if (v.current > v.want && v.refused) return statusLine("warn", `${now} – gibt der Kessel selbst vor, HeatPilot kann sie nicht senken`) +
-      (what === "top" ? more(`Drehregler am Kessel auf etwa ${v.want} °C stellen.`, "Diesen Wert gibt meist der Drehregler am Kessel vor (Stellung „Auto“ = 90 °C). Kein Gerät am Bus kann ihn überstimmen, auch EMS-ESP nicht. Solange HeatPilot steuert, heizt der Kessel trotzdem nur bis zur maximalen Vorlauftemperatur. Fällt HeatPilot aus, gilt der Drehregler. Für das Warmwasser gilt er üblicherweise nicht.") : "");
+    if (v.current > v.want && v.fixed && what === "hyst") return statusLine("warn", `${now} – gibt der Kessel selbst vor, HeatPilot kann sie nicht senken`);
+    if (v.current > v.want && v.fixed) return statusLine("off", `${now} – gibt der Kessel selbst vor, HeatPilot ändert sie nicht`) +
+      more(`HeatPilot fordert trotzdem höchstens ${v.want} °C an.`, "Diesen Wert gibt meist der Drehregler am Kessel vor („Auto“ = 90 °C). HeatPilot und EMS-ESP können ihn nicht ändern. Er ist die Rückfallebene: Fällt HeatPilot oder EMS-ESP aus, heizt der Kessel höchstens so heiß. Nach dem Verstellen prüfen, ob die gewählte Vorlauftemperatur in EMS-ESP HeatPilot weiter folgt.");
     if (v.current > v.want) return statusLine("warn", `${now} – soll höchstens ${v.want} ${unit}` + (l.blocked ? `, gesperrt: ${esc(l.blocked)}` : v.tries > 1 ? `, ${v.tries}. Versuch` : ", wird gesetzt"));
     return statusLine("ok", `${now} – höchstens ${v.want} ${unit}`);
   };

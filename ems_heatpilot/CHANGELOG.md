@@ -2,6 +2,9 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.80.3
+- **Drehregler am Kessel:** Übernimmt der Kessel die Heiztemperatur nicht, akzeptiert HeatPilot seinen Wert jetzt dauerhaft – ohne neue Versuche bei jeder Grenze und ohne Meldung. Der Drehregler ist die Rückfallebene, wenn HeatPilot oder EMS-ESP ausfällt. HeatPilot fordert trotzdem nie mehr als deine maximale Vorlauftemperatur an.
+
 ## 0.80.2
 - **Heizwasser begrenzen:** Gibt der Kessel seine Heiztemperatur selbst vor, z. B. am Drehregler, sagt die Meldung jetzt, was zu tun ist: den Drehregler von „Auto“ auf die maximale Vorlauftemperatur stellen. HeatPilot versucht das Senken dann nur noch einmal am Tag. Solange HeatPilot steuert, gilt deine maximale Vorlauftemperatur trotzdem.
 - **Drehregler als Obergrenze:** Steht der Drehregler unter der maximalen Vorlauftemperatur, z. B. auf 53 °C, fordert HeatPilot nur noch so viel an. Sonst lehnt der Kessel das Vorlauf-Soll ab, und HeatPilot pausiert nach drei Versuchen.

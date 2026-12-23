@@ -66,19 +66,43 @@ def test_writes_both_checks_and_stays_quiet(tmp_path):
     assert view["top"] == 60 and not view["values"]["top"]["open"]
 
 
-def test_boiler_with_a_dial_tells_once_and_tries_daily(tmp_path):
+def fixed(lim, what="top"):
+    return lim.as_dict(T0)["values"][what]["fixed"]
+
+
+def test_dial_is_accepted_for_good_without_a_message(tmp_path):
     """23.12.2026: Drehregler auf „Auto“ gibt 90 °C vor, auch EMS-ESP kann den Wert nicht ändern."""
     eng, ha, lim = limited(tmp_path, boiler_hyst_max=0)
-    assert [run(lim.step(T0 + t)) for t in (0, 60, 360)] == [1, 1, 1]
-    assert not eng.notifier.open_keys() and not lim.as_dict(T0 + 360)["values"]["top"]["refused"]  # noch nicht geprüft
-    assert [run(lim.step(T0 + t)) for t in (420, 3960, 43200)] == [0, 0, 0]
-    text = eng.notifier.open_keys()[f"{bl.K_FAIL}:top"]
-    assert "bleibt bei Heiztemperatur" in text and "90 °C" in text and "von „Auto“ auf etwa 55 °C" in text
-    assert lim.as_dict(T0 + 420)["values"]["top"]["refused"]
-    assert run(lim.step(T0 + 360 + 86400)) == 1
-    eng.states[TOP]["state"] = "50"  # Drehregler gestellt
-    assert run(lim.step(T0 + 90000)) == 0
-    assert not eng.notifier.open_keys() and not lim.as_dict(T0 + 90000)["values"]["top"]["refused"]
+    assert [run(lim.step(T0 + t)) for t in (0, 60, 360)] == [1, 1, 1] and not fixed(lim)  # letzter noch nicht geprüft
+    assert [run(lim.step(T0 + t)) for t in (420, 3960, 5 * 86400)] == [0, 0, 0] and fixed(lim)
+    eng.cfg.max_flow_temp = 50  # neue Grenze: kein neuer Versuch
+    assert [run(lim.step(T0 + 6 * 86400 + t)) for t in (0, 60, 7200)] == [0, 0, 0] and fixed(lim)
+    assert not eng.notifier.queue and not eng.notifier.open_keys()
+
+
+def test_hysteresis_the_boiler_keeps_is_told_once(tmp_path):
+    eng, ha, lim = limited(tmp_path, top="55")
+    assert [run(lim.step(T0 + t)) for t in (0, 60, 360, 420, 7200)] == [1, 1, 1, 0, 0] and fixed(lim, "hyst")
+    ((_, text),) = eng.notifier.queue
+    assert "gibt 10 K selbst vor" in text and not eng.notifier.open_keys()
+
+
+def test_dial_after_an_update_closes_the_old_message(tmp_path):
+    """Stand aus 0.80.0–0.80.2: drei Versuche vorbei, Meldung offen, inzwischen eine neue Grenze."""
+    eng, ha, lim = limited(tmp_path, top="55", boiler_hyst_max=0, max_flow_temp=50)
+    lim.state["top"] = {"orig": 90, "sent": 55, "ts": T0 - 7200, "tries": 4, "due": T0 + 60}
+    eng.notifier.problem(f"{bl.K_FAIL}:top", "Kessel nimmt …", T0 - 7200)
+    before = len(eng.notifier.queue)
+    assert run(lim.step(T0)) == 0 and fixed(lim)
+    assert not eng.notifier.open_keys() and len(eng.notifier.queue) == before
+
+
+def test_silent_retry_finds_a_boiler_that_accepts_after_all(tmp_path):
+    eng, ha, lim = limited(tmp_path, boiler_hyst_max=0)
+    lim.state["top"] = {"orig": 90, "sent": 55, "ts": T0 - 86400, "tries": 3, "due": T0, "fixed": True, "told": True}
+    assert run(lim.step(T0)) == 1 and fixed(lim) and run(lim.step(T0 + 60)) == 0
+    eng.states[TOP]["state"] = "55"
+    assert run(lim.step(T0 + 90)) == 0 and not fixed(lim) and not eng.notifier.queue
 
 
 def test_hysteresis_comes_back_when_switched_off(tmp_path):

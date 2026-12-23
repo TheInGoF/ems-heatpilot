@@ -1523,12 +1523,14 @@ das Wasser höchstens **maximale Vorlauftemperatur + Ausschaltdifferenz** warm, 
 | **Ausschaltdifferenz höchstens (K)** | So weit über dem Vorlauf-Soll geht der Brenner erst aus (`boilhystoff`). 0 = Wert des Kessels, sonst 2–20 K. Klein: weniger heiß, aber mehr Brennerstarts. |
 
 - HeatPilot schreibt nur, wenn der Kessel über der Grenze liegt. Kleinere Werte bleiben stehen.
-- Nach 60 s liest es zurück und wiederholt nach 1 und 5 min. Bleibt der Kessel nach drei Versuchen bei seinem Wert, kommt eine
-  Meldung, und HeatPilot versucht es nur noch einmal am Tag (seit 0.80.2).
-- **Drehregler am Kessel:** Bei manchen Kesseln (z. B. Buderus mit BC10) gibt er die Heiztemperatur vor; „Auto“ heißt dort 90 °C.
-  Weder EMS-ESP noch HeatPilot können ihn überstimmen. Stell ihn auf die maximale Vorlauftemperatur, z. B. 55 °C. HeatPilot
-  fordert nie mehr an, als der Drehregler zulässt, und regelt darunter weiter wie bisher. Solange es steuert, wird das Heizwasser auch in Stellung „Auto“ nicht heißer; der Drehregler
-  zählt, wenn HeatPilot ausfällt. Warmwasser begrenzt er laut BC10-Anleitung nicht.
+- Nach 60 s liest es zurück und wiederholt nach 1 und 5 min. Bleibt der Kessel nach drei Versuchen bei seinem Wert, gibt er ihn
+  selbst vor. HeatPilot merkt sich das und lässt den Wert stehen, auch wenn du die Grenze änderst (seit 0.80.3). Für die
+  Ausschaltdifferenz kommt einmal eine Meldung.
+- **Drehregler am Kessel:** Bei manchen Kesseln gibt er die Heiztemperatur vor; „Auto“ heißt oft 90 °C. Weder EMS-ESP noch
+  HeatPilot können ihn überstimmen, HeatPilot lässt den Wert stehen. Er ist die Rückfallebene: Fällt HeatPilot oder EMS-ESP
+  aus, heizt der Kessel höchstens so heiß. Steht er z. B. auf 55 °C statt „Auto“, ist auch dieser Fall begrenzt. HeatPilot
+  fordert nie mehr an, als er zulässt. Prüfe nach dem Verstellen, ob die gewählte Vorlauftemperatur in EMS-ESP HeatPilot weiter
+  folgt.
 - Zurück: Ausschaltdifferenz auf 0 stellt den Wert von vorher wieder her; eine höhere maximale Vorlauftemperatur hebt
   auch die Heiztemperatur wieder an (höchstens bis zum Wert von vorher). Erst danach „Kessel über HeatPilot“ ausschalten –
   dann schreibt HeatPilot nichts mehr, und die Werte bleiben, wie sie sind.

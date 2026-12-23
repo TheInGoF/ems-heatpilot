@@ -14,11 +14,14 @@ Höchste Temperatur des Heizwassers also: Vorlauf-Soll + Ausschaltdifferenz (``t
 das nicht – dort rechnet der Kessel mit seinem eigenen Soll.
 
 Geschrieben wird nur bei einem Unterschied, geprüft nach ``CHECK_S``, wiederholt nach 1 und 5 min. Nimmt der Kessel den Wert
-nach ``TELL_TRIES`` Versuchen nicht an, gibt er ihn selbst vor (``refused``) – die Heiztemperatur z. B. am Drehregler des
-Kessels, den kein Gerät am Bus überstimmt (23.12.2026: 90 °C in Stellung „Auto“, auch aus EMS-ESP nicht zu ändern). Dann
-kommt eine Meldung mit der Abhilfe, und HeatPilot versucht es nur noch einmal am Tag. Gesperrt wie das Vorlauf-Soll
+nach ``TELL_TRIES`` Versuchen nicht an, gibt er ihn selbst vor – die Heiztemperatur z. B. am Drehregler, den kein Gerät am
+Bus überstimmt (23.12.2026: 90 °C in Stellung „Auto“, auch aus EMS-ESP nicht zu ändern). Das merkt sich HeatPilot
+(``fixed``, seit 0.80.3): Es lässt den Wert stehen, auch nach einer neuen Grenze, und versucht es nur alle ``FIXED_S``
+noch einmal still. Eine Meldung (einmal) gibt es nur für die Ausschaltdifferenz. Der Drehregler ist die Rückfallebene,
+wenn HeatPilot oder EMS-ESP ausfällt; wo er steht, entscheidet der Nutzer. Die Grenze hält
+trotzdem: HeatPilot fordert nie mehr Vorlauf an. Gesperrt wie das Vorlauf-Soll
 (``BoilerControl.blocker``). ``LimitWrite`` ist der Teil von ``Control``: nur diese zwei Entitäten, nur ganze Grad in
-den Grenzen. Zustand im kv ``boiler_limits.state``: je Wert {orig, sent, ts, tries, due}.
+den Grenzen. Zustand im kv ``boiler_limits.state``: je Wert {orig, sent, ts, tries, due, fixed, told}.
 """
 
 from __future__ import annotations
@@ -38,7 +41,8 @@ KV = "boiler_limits.state"
 ROLES = {"top": "heating_temp", "hyst": "hyst_off"}
 UNITS = {"top": "°C", "hyst": "K"}
 HYST_MIN, HYST_MAX = 2, 20         # K – darunter taktet der Brenner nur noch
-RETRY_S = (CHECK_S, 300, 86400)
+RETRY_S = (CHECK_S, 300)
+FIXED_S = 30 * 86400
 TELL_TRIES = 3
 ACT_SET = "limit_set"
 K_FAIL = "boiler_limit_failed"
@@ -102,27 +106,32 @@ class BoilerLimits:
             if cur is None:
                 continue
             value = decide(cur, wanted(what, self.eng.cfg), st.get("sent"), st.get("orig"))
-            if value is None:
+            tried = int(st.get("tries") or 0) >= TELL_TRIES and now >= st["ts"] + CHECK_S
+            if st.get("fixed") and cur == st.get("sent") and now - st["ts"] <= RETRY_S[-1]:
+                st = {k: v for k, v in st.items() if k not in ("fixed", "told")}  # nimmt ihn doch an
+            elif value is not None and tried and not st.get("fixed"):
+                st = {**st, "fixed": True, "due": now + FIXED_S}
+                self._save(what, st)
+                log.info("Kessel: %s %g %s gibt der Kessel selbst vor", ROLE_LABELS[ROLES[what]], cur, UNITS[what])
+            if st.get("fixed") and (value is None or now < st["due"]):
+                self._hint(what, st, cur, value, int(now))
+            elif value is None:
                 self._settled(what, st, cur, int(now))
             elif now >= st.get("due", 0) or value != st.get("sent"):
                 n += await self._write(what, st, cur, value, now)
-            elif self.refused(what, now) and cur > value:
-                self._tell(what, cur, value, int(now))
         return n
 
-    def refused(self, what: str, now: float) -> bool:
-        """Hat der Kessel den Wert nach ``TELL_TRIES`` Versuchen nicht übernommen? Er gibt ihn dann selbst vor."""
-        st = self.state.get(what) or {}
-        return int(st.get("tries") or 0) >= TELL_TRIES and now >= st["ts"] + CHECK_S
-
-    def _tell(self, what: str, cur: float, value: int, ts: int) -> None:
-        name, unit = ROLE_LABELS[ROLES[what]], UNITS[what]
-        text = f"Der Kessel bleibt bei {name} {cur:g} {unit}, HeatPilot kann sie nicht auf {value} {unit} senken."
-        if what == "top":
-            text += (f" Meist gibt sie der Drehregler am Kessel vor: ihn von „Auto“ auf etwa {value} °C stellen. Solange "
-                     "HeatPilot steuert, heizt der Kessel auch so nicht heißer")
-        if self.notifier is not None:
-            self.notifier.problem(f"{K_FAIL}:{what}", text, ts)
+    def _hint(self, what: str, st: dict, cur: float, value: int | None, ts: int) -> None:
+        """Vom Kessel vorgegebener Wert: Bei der Ausschaltdifferenz einmal melden, dass die Grenze nicht hält. Offen
+        bleibt nichts (der Stand steht unter Übersicht → Wartung)."""
+        if self.notifier is None:
+            return
+        name, unit, key = ROLE_LABELS[ROLES[what]], UNITS[what], f"{K_FAIL}:{what}"
+        if what == "hyst" and value is not None and not st.get("told"):
+            self.notifier.problem(key, f"{name}: Der Kessel gibt {cur:g} {unit} selbst vor, HeatPilot kann sie nicht auf "
+                                       f"{value} {unit} senken", ts)
+            self._save(what, {**st, "told": True})
+        self.notifier.solved(key, ts=ts, quiet=True)
 
     def _settled(self, what: str, st: dict, cur: float, ts: int) -> None:
         """Der Kessel liegt in der Grenze: Prüfung beendet; nach dem Zurückstellen den Stand vergessen."""
@@ -138,8 +147,8 @@ class BoilerLimits:
         tries = int(st.get("tries") or 0) + 1 if value == st.get("sent") else 1
         orig = st["orig"] if st.get("orig") is not None else cur
         name, unit = ROLE_LABELS[ROLES[what]], UNITS[what]
-        st = {"orig": orig, "sent": value, "ts": int(now), "tries": tries,
-              "due": now + RETRY_S[min(tries, len(RETRY_S)) - 1]}
+        wait = FIXED_S if st.get("fixed") else RETRY_S[min(tries, len(RETRY_S)) - 1]
+        st = {**st, "orig": orig, "sent": value, "ts": int(now), "tries": tries, "due": now + wait}
         self._save(what, st)
         try:
             await self.control.set_limit(what, value, f"{name} {cur:g} → {value} {unit}")
@@ -165,7 +174,7 @@ class BoilerLimits:
             out["values"][what] = {"entity": self.entities.get(what), "current": self.current(what),
                                    "want": wanted(what, self.eng.cfg), "orig": st.get("orig"),
                                    "open": bool(st.get("tries")), "tries": st.get("tries") or 0,
-                                   "refused": self.refused(what, now)}
+                                   "fixed": bool(st.get("fixed"))}
         return out
 
 
