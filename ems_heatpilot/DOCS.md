@@ -1553,15 +1553,18 @@ Beginn, Ende und Druck stehen im Anlagen-Protokoll. Einen Neustart übersteht er
 ### Druckverlauf für den Heizungsbauer
 
 - **Kurve** über 7, 30, 90 Tage oder 1 Jahr: tiefster und höchster Druck je Tag (bei 7 Tagen je Stunde), Nachfüllungen als Striche.
-- **Nachfüllungen** mit Datum, Druck vorher → nachher, Tagen seit der vorigen und Druckverlust danach. Seit 0.80 erkennt
-  HeatPilot auch langsames Füllen: 0,3 bar mehr in 15 min, abzüglich 0,03 bar je Grad, das der Rücklauf wärmer wurde. Beim ersten
-  Start durchsucht es alle gespeicherten Messwerte.
+- **Nachfüllungen** mit Datum, Druck vorher → nachher, Tagen seit der vorigen und Druckverlust danach. Als Füllung zählt
+  ein Anstieg um 0,3 bar in 15 min (abzüglich 0,03 bar je Grad, das der Rücklauf wärmer wurde), **der bleibt** (seit 0.80.1):
+  sofort, wenn der Druck 0,3 bar über dem höchsten Wert des Tages davor liegt, sonst nach einem Tag, wenn tiefster und höchster
+  Druck um 0,2 bar gestiegen sind. So zählt das Anlaufen der Pumpe nicht mit (sie hebt die Anzeige um bis zu 0,3 bar). Kleine
+  Füllungen stehen deshalb erst am Tag danach in der Liste. Nach dem Update baut HeatPilot die Liste aus allen Messwerten neu auf.
 - **Druckverlust** in bar je Tag: tiefster Tagesdruck nach einer Füllung gegen den vor der nächsten.
 - **Beobachtungen:** höchster Druck und die Schwankung kalt/warm. Schwankt der Druck unter 0,9 bar deutlich stärker, passt das zu
   einem Ausdehnungsgefäß, das unter seinem Vordruck leer ist – ein Hinweis, kein Nachweis.
-- **PDF:** „Für den Heizungsbauer (PDF)“ macht daraus eine Seite A4 ohne Namen und Adressen.
+- **PDF:** „Für den Heizungsbauer (PDF)“ macht daraus eine Seite A4 ohne Namen und Adressen. Die Datei heißt
+  `JJJJMMTT_druckverlauf.pdf`, z. B. `20261223_druckverlauf.pdf`.
 
-Abfragen: `GET api/fill`, `POST api/fill/start`, `POST api/fill/stop`, `GET api/pressure?days=90`, `GET api/pressure.pdf?days=90`.
+Abfragen: `GET api/fill`, `POST api/fill/start`, `POST api/fill/stop`, `GET api/pressure?days=90`, `GET api/pressure/20261223_druckverlauf.pdf?days=90`.
 
 ## Benachrichtigungen
 

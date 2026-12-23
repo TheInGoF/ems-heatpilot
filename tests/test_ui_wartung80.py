@@ -50,6 +50,13 @@ def test_pressure_card_lists_refills(tmp_path):
     assert "[Abstand: – Tage" in text and "nachfüllen unter 1,0 bar" in text
 
 
+def test_pdf_name_has_the_date_first(tmp_path):
+    day = PAGE[PAGE.index("const fileDay"):].split("\n", 1)[0]
+    text = show(tmp_path, "(() => { let args; globalThis.$ = () => null; globalThis.pdfOpen = (...a) => { args = a; };"
+                          f" {day.replace('const fileDay', 'globalThis.fileDay')} pressPdf(true); return args.join('|'); }})()")
+    assert re.fullmatch(r"api/pressure/(\d{8}_druckverlauf\.pdf)\?days=90\|\1\|\|true", text), text
+
+
 def test_limit_card(tmp_path):
     value = {"entity": "number.x", "current": 55, "want": 55, "orig": 90, "open": False, "tries": 0}
     limits = {"flow_max": 55, "hyst": 10, "top": 65, "blocked": None,

@@ -12,7 +12,8 @@ keine Namen, Adressen oder Standortdaten.
 * **Beobachtungen** (``facts``): höchster Druck neben der Öffnung des Sicherheitsventils und die Schwankung kalt ↔ warm,
   getrennt nach Tagen über und unter ``VESSEL_BAR`` – Messwerte mit Einordnung, kein Befund.
 
-``routes``: ``GET api/pressure`` und ``GET api/pressure.pdf`` (beide mit ``?days=``).
+``routes``: ``GET api/pressure`` und ``GET api/pressure/JJJJMMTT_druckverlauf.pdf`` (beide mit ``?days=``). Der Dateiname steht
+auch im Pfad: So heißt die Datei richtig, egal ob der Browser sie zeigt, teilt oder speichert.
 """
 
 from __future__ import annotations
@@ -237,7 +238,7 @@ def pdf(eng, days: int = DAYS, now: float | None = None) -> bytes:
         for text in data["facts"]:
             page.text(x, y, "·", 9.5, bold=True)
             y = page.paragraph(x + 9, y, text, w - 9, 9.5) + 3
-    page.paragraph(x, page.h - 48, "Nachfüllungen erkennt HeatPilot am Druckanstieg, den das Aufheizen nicht erklärt. Der "
+    page.paragraph(x, page.h - 48, "Als Nachfüllung zählt nur ein Druckanstieg, der bleibt – Aufheizen und Pumpenstart zählen nicht. Der "
                    "Druckverlust vergleicht den jeweils tiefsten Tagesdruck. Druckwerte des Kessels in Schritten von "
                    f"0,1 bar. EMS HeatPilot {__version__}, erstellt am {_date(int(now or time.time()))}.", w, 7.5, color=GREY)
     return document([page], "Anlagendruck der Heizung", "EMS HeatPilot")
@@ -263,9 +264,9 @@ def routes(app, json_response: Callable) -> list[tuple[str, str, Callable]]:
         if app.eng is None:
             return json_response({"error": f"HeatPilot startet noch ({app.status}) – bitte gleich noch einmal."},
                                  status=503)
-        name = f"heizung-anlagendruck-{datetime.now():%Y%m%d}.pdf"
+        name = f"{local(time.time()):%Y%m%d}_druckverlauf.pdf"
         mode = "inline" if req.query.get("inline") else "attachment"
         return web.Response(body=pdf(app.eng, span(req)), content_type="application/pdf",
                             headers={"Content-Disposition": f'{mode}; filename="{name}"', "Cache-Control": "no-store"})
 
-    return [("GET", "/api/pressure", get), ("GET", "/api/pressure.pdf", get_pdf)]
+    return [("GET", "/api/pressure", get), ("GET", r"/api/pressure/{name:\d{8}_druckverlauf\.pdf}", get_pdf)]

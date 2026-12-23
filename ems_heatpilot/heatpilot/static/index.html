@@ -4029,12 +4029,15 @@ async function certPrint() {
 }
 
 // PDF erst prüfen, dann speichern – eine Fehlermeldung landet so nie als „leeres PDF“ auf dem Gerät
-const certPdf = (inline) => pdfOpen("api/certificate.pdf", "heatpilot-zertifikat", $("cert-msg"), inline);
-// PDF vom Add-on holen und anzeigen bzw. speichern – Zertifikat und Druckverlauf (wartung.js)
-async function pdfOpen(path, name, msg, inline) {
+const certPdf = (inline) => pdfOpen("api/certificate.pdf", `heatpilot-zertifikat-${fileDay()}.pdf`, $("cert-msg"), inline);
+const fileDay = () => { const d = new Date(), p = (v) => String(v).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`; };
+// PDF vom Add-on holen und anzeigen bzw. als „file“ speichern – Zertifikat und Druckverlauf (wartung.js). Zum Anzeigen die
+// Adresse selbst öffnen, nicht die geladenen Daten: Nur so kennt der Browser beim Teilen und Sichern den Dateinamen
+async function pdfOpen(path, file, msg, inline) {
+  const url = path + (inline ? (path.includes("?") ? "&" : "?") + "inline=1" : "");
   msg.textContent = "Erstelle PDF …";
   let r;
-  try { r = await fetch(path + (inline ? (path.includes("?") ? "&" : "?") + "inline=1" : ""), { cache: "no-store" }); }
+  try { r = await fetch(url, { cache: "no-store" }); }
   catch (e) { msg.textContent = "Keine Verbindung zum Add-on: " + e; return; }
   const type = r.headers.get("content-type") || "";
   if (!r.ok || !type.includes("pdf")) {
@@ -4045,15 +4048,14 @@ async function pdfOpen(path, name, msg, inline) {
   }
   const blob = await r.blob();
   if (blob.size < 1000) { msg.textContent = `Unerwartet kleine Datei (${blob.size} Byte) – bitte Diagnose-Datei schicken.`; return; }
-  const url = URL.createObjectURL(blob);
-  if (inline) { window.open(url, "_blank"); }
+  if (inline) window.open(url, "_blank");
   else {
     const a = document.createElement("a");
-    a.href = url; a.download = `${name}-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}.pdf`;
+    a.href = URL.createObjectURL(blob); a.download = file;
     document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
-  msg.innerHTML = `PDF erstellt (${fmt(blob.size / 1024, 1)} kB). Klappt es auf diesem Gerät nicht: <a href="${path}" download>direkter Link</a>.`;
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  msg.innerHTML = `PDF erstellt (${fmt(blob.size / 1024, 1)} kB). Klappt es auf diesem Gerät nicht: <a href="${path}" download="${file}">direkter Link</a>.`;
 }
 
 // Grundlage des Zertifikats (0.42.1, certificate.collect → basis): Zeitraum der Stundenwerte und der 12 Monate,

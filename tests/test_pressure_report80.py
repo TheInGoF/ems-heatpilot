@@ -83,9 +83,10 @@ def test_api(tmp_path, monkeypatch):
         app = web.make_app(SimpleNamespace(eng=eng, cfg=None, status="läuft", configured=True))
         async with TestClient(TestServer(app)) as client:
             data = await (await client.get("/api/pressure?days=abc")).json()
-            pdf = await client.get("/api/pressure.pdf?days=90&inline=1")
+            pdf = await client.get("/api/pressure/20261223_druckverlauf.pdf?days=90&inline=1")
+            assert (await client.get("/api/pressure/anders.pdf")).status == 404
             return data, pdf.content_type, pdf.headers["Content-Disposition"]
 
     data, kind, disposition = run(scenario())
     assert data["days"] == pr.DAYS and kind == "application/pdf"
-    assert disposition.startswith('inline; filename="heizung-anlagendruck-')
+    assert re.fullmatch(r'inline; filename="\d{8}_druckverlauf\.pdf"', disposition)

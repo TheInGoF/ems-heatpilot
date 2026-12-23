@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 KV = "fill_mode.state"
 DURATION_S = 1800
 PRESS_GOAL = 1.5     # bar – Anzeige „bis etwa …“
-RISE_BAR = 0.2       # ab so viel mehr Druck am Ende gilt es als Nachfüllung
+RISE_BAR = 0.2       # ab so viel mehr Druck am Ende als Nachfüllung melden
 NAME = "Auffüllmodus"
 
 
@@ -86,7 +86,8 @@ def finish(eng, now: float | None = None, by_hand: bool = False) -> None:
                                        f"{boiler_health.bar(before)} → {boiler_health.bar(press)}")
     health = getattr(eng, "boiler_health", None)
     if health is not None and None not in (press, before) and press - before >= RISE_BAR:
-        health.add_refill({"ts": ts, "from": before, "to": press, "flow": num(eng._boiler("flow_temp"))})
+        health.add_refill({"ts": ts, "start": st["start"], "from": before, "to": press,
+                           "flow": num(eng._boiler("flow_temp"))})
     _hurry(eng)
 
 

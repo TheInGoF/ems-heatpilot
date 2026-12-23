@@ -99,7 +99,10 @@ function pressHtml(j) {
     `<div class="wt-act"><button type="button" class="btn primary" onclick="pressPdf(true)">Für den Heizungsbauer (PDF)</button>` +
     `<button type="button" class="btn" onclick="pressPdf(false)">Herunterladen</button></div><p class="muted" id="wt-pdf-msg"></p>`;
 }
-const pressPdf = (inline) => pdfOpen(`api/pressure.pdf?days=${WT_DAYS}`, "heizung-anlagendruck", $("wt-pdf-msg"), inline);
+function pressPdf(inline) {
+  const file = `${fileDay()}_druckverlauf.pdf`;
+  pdfOpen(`api/pressure/${file}?days=${WT_DAYS}`, file, $("wt-pdf-msg"), inline);
+}
 // Fläche vom tiefsten zum höchsten Druck, Linie = tiefster Druck, senkrechte Striche = Nachfüllungen, gestrichelt = Mindestdruck
 function pressChart(box, j) {
   const p = j.points;

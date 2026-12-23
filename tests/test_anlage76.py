@@ -78,6 +78,8 @@ def sample(store, ts, press, pump, ret=30.0, flow=32.0):
 
 def test_refill_same_pump_state(tmp_path):
     _, store, _, health = make(tmp_path)
+    for i in range(-288, 0):
+        sample(store, T0 + 300 * i, 0.4, 1)
     health.step(T0)
     for i, (press, pump) in enumerate([(0.4, 1), (0.1, 0), (0.1, 0), (0.4, 1)]):  # +0,3 nur durch die Pumpe
         sample(store, T0 + 300 * i, press, pump)
@@ -87,6 +89,7 @@ def test_refill_same_pump_state(tmp_path):
     health.step(T0 + 1500)
     assert [e["text"] for e in events(store, "refill")] == ["Anlage nachgefüllt: 0,4 bar → 1,5 bar"]
     sample(store, T0 + 2700, 1.4, 0)
+    sample(store, T0 + 2900, 1.4, 0)
     health.step(T0 + 3000)                            # Pumpe aus: 0,1 → 1,4, aber dasselbe Nachfüllen
     assert len(events(store, "refill")) == 1
     assert health.state["refills"][-1]["to"] == 1.5

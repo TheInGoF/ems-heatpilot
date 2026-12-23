@@ -12,9 +12,9 @@ Anlass (21.11.2026): Der Druck fiel über Tage auf 0,1 bar, der Kessel ging nach
   Code, Nummer und Druck; vorbei, sobald wieder eine Betriebsmeldung kommt (mit Dauer).
 * **Letzter Fehler** (``last_code``): ein neuer Eintrag des Kessels steht im Protokoll und – ohne offene Störung – als
   einmalige Meldung.
-* **Anlagendruck:** Alle ``REFILL_EVERY_S`` sucht ``refill.find`` in den Messwerten nach einem Anstieg, den das Aufheizen
-  nicht erklärt: Es ist **nachgefüllt** worden (Protokoll, Log). Beim ersten Mal (0.80) geht die Suche über alle
-  gespeicherten Messwerte – ``state["refills"]`` ist die Liste für den Heizungsbauer (``pressure_report``). Unter
+* **Anlagendruck:** Alle ``REFILL_EVERY_S`` sucht ``refill.find`` in den Messwerten nach einem Anstieg, der bleibt und
+  den das Aufheizen nicht erklärt: Es ist **nachgefüllt** worden (Protokoll, Log). Nach einer neuen Regel geht die
+  Suche einmal über alle gespeicherten Messwerte – ``state["refills"]`` ist die Liste für den Heizungsbauer (``pressure_report``). Unter
   ``PRESS_LOW`` seit ``LOW_HOLD_S``: Problem ``plant_pressure`` (unter ``PRESS_CRIT`` mit „Kessel schaltet bald ab“);
   erledigt ab ``PRESS_LOW`` + ``CLEAR_K``. **Verlust:** stündlich die Gerade durch den Ruhedruck (Pumpe aus) seit dem
   letzten Nachfüllen – ab ``LOSS_WARN`` bar/Tag über mindestens ``LOSS_MIN_DAYS`` Tage und ``LOSS_MIN_DROP`` bar
@@ -43,7 +43,7 @@ CLEAR_K = 0.2           # Druck wieder in Ordnung ab PRESS_LOW + so viel
 LOW_HOLD_S = 600        # so lange unter PRESS_LOW, bevor gemeldet wird
 FAULT_HOLD_S = 60       # so lange muss eine Störungsmeldung stehen
 REFILL_EVERY_S = 300    # so oft nach einer Nachfüllung suchen (Takt der Messwerte) …
-REFILL_BACK_S = 2 * 86400  # … in den Messwerten dieser Zeit
+REFILL_RULE = 2         # neue Regel in ``refill``: die Liste einmal aus allen Messwerten neu aufbauen
 REFILL_KEEP = 200       # so viele Nachfüllungen merken
 LOSS_EVERY_S = 3600     # Verlust so oft neu rechnen
 LOSS_WARN = 0.05        # bar/Tag
@@ -230,14 +230,16 @@ class BoilerHealth:
 
     # -------------------------------------------------------------- Druck
     def _refills(self, ts: int) -> None:
-        """Nachfüllungen in den Messwerten suchen (``refill.find``) – beim ersten Mal in allen, ohne Protokoll."""
-        first = "refill_ts" not in self.state
-        since = 0 if first else ts - REFILL_BACK_S
+        """Nachfüllungen in den Messwerten suchen (``refill.find``) – beim ersten Mal und nach einer neuen Regel
+        (``REFILL_RULE``) in allen, ohne Protokoll; die alte Liste zählt dann nicht mehr."""
+        first = self.state.get("refill_rule") != REFILL_RULE
+        since = 0 if first else ts - refill.BACK_S
+        marks = [m for m in self.state.get("fill_marks") or [] if ts - m["ts"] <= refill.BACK_S]
         rows = self.store.query(f"SELECT ts, syspress, {_PUMP} AS pump, ret, flow FROM samples WHERE ts >= ? "
                                 "AND syspress IS NOT NULL ORDER BY ts", (since,))
-        found = refill.find([tuple(r) for r in rows])
-        known, new = refill.merge(list(self.state.get("refills") or []), found)
-        self.state["refill_ts"], self.state["refills"] = ts, known[-REFILL_KEEP:]
+        found = refill.find([tuple(r) for r in rows], marks)
+        known, new = refill.merge([] if first else list(self.state.get("refills") or []), found)
+        self.state.update(refill_ts=ts, refill_rule=REFILL_RULE, refills=known[-REFILL_KEEP:], fill_marks=marks)
         self.state.pop("press", None)  # Vergleichswerte aus 0.79
         if not new:
             return
@@ -251,11 +253,10 @@ class BoilerHealth:
             log.info("Kessel: %s", text)
 
     def add_refill(self, entry: dict) -> None:
-        """Nachfüllung aus dem Auffüllmodus eintragen (``fill_mode.finish``) – schon Bekanntes wird nur ergänzt."""
-        known, new = refill.merge(list(self.state.get("refills") or []), [entry])
-        self.state["refills"] = known[-REFILL_KEEP:]
-        if new:
-            self.state["loss_ts"] = 0
+        """Nachfüllung aus dem Auffüllmodus melden (``fill_mode.finish``): {ts, start, from, to, flow}. In die Liste kommt
+        sie, wenn der Druck höher bleibt (``refill.find``) – Pumpe und Wärme heben ihn im Auffüllmodus auch."""
+        self.state["fill_marks"] = [*(self.state.get("fill_marks") or []), entry]
+        self.state["refill_ts"] = 0  # gleich suchen
         self._save()
 
     def _low(self, ts: int, press: float) -> None:
@@ -324,4 +325,4 @@ class BoilerHealth:
             self._saved = text
 
     def as_dict(self) -> dict:
-        return {k: v for k, v in self.state.items() if k not in ("loss_ts", "refill_ts")}
+        return {k: v for k, v in self.state.items() if k not in ("loss_ts", "refill_ts", "refill_rule", "fill_marks")}

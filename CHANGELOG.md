@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.1
+- **Druckverlauf:** Die Liste zeigt nur noch echte Nachfüllungen. Bisher zählte manchmal auch das Anlaufen der Pumpe, weil es den Druck um bis zu 0,3 bar hebt. Jetzt muss der Druck danach höher bleiben. HeatPilot baut die Liste nach dem Update einmal neu auf. Kleine Füllungen erscheinen erst am Tag danach.
+- **PDF:** Die Datei heißt jetzt `JJJJMMTT_druckverlauf.pdf`, z. B. `20261223_druckverlauf.pdf` – auch beim Teilen und Sichern aus der Ansicht.
+
 ## 0.80.0
 - **Ventile reagieren sofort.** Nach einem Knopfdruck oder neuem Soll stellt HeatPilot die Ventile gleich. Zeigt ein Ventil den Wert nicht, sendet HeatPilot ihn nach 60 s erneut, bis er ankommt. Nach 15 min ohne Antwort kommt eine Meldung. Die einstündige Pause nach drei Fehlschlägen entfällt.
 - **„Manual mode“** der Shelly TRV schaltet HeatPilot ein, wenn er aus ist. Ohne ihn regelt das Thermostat selbst und verstellt das Ventil.

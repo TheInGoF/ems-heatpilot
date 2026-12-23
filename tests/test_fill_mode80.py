@@ -68,8 +68,11 @@ def test_end_notes_pressure_and_counts_as_refill(tmp_path):
     eng, _, _ = filling(tmp_path)
     fill_mode.begin(eng, T0)
     eng.states[PRESS]["state"] = "1.5"
+    for i in range(-288, 3):
+        eng.store.add_sample(T0 + 300 * i, {"syspress": 0.7 if i < 1 else 1.5, "pump_on": 1, "ret": 30.0, "flow": 34.0})
     fill_mode.finish(eng, T0 + 600, by_hand=True)
     assert events(eng)[-1] == ("fill_end", "Auffüllmodus beendet nach 10 min – Druck 0,7 bar → 1,5 bar")
+    eng.boiler_health._refills(T0 + 630)
     assert [(r["from"], r["to"]) for r in eng.boiler_health.state["refills"]] == [(0.7, 1.5)]
     assert fill_mode.as_dict(eng, T0 + 700)["last"] == {"ts": T0 + 600, "start": T0, "from": 0.7, "to": 1.5}
 
