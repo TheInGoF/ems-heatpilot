@@ -282,7 +282,7 @@ def test_settings_split_into_general_and_entities():
     assert "emSum();" in rs
     titles = re.findall(r'card\("([^"]+)"', rs)
     assert titles == ["Verbindung", "Haus", "Gas & Kosten", "Räume", "Personen", "Urlaub", "Warmwasser steuern", "Temperaturen",
-                      "Kesseldaten", "Kessel steuern", "Benachrichtigungen", "Batterien", "Karten für Home Assistant", "Erweitert"]  # Steuerung: controlCard
+                      "Kesseldaten", "Kessel steuern", "Heizwasser begrenzen", "Benachrichtigungen", "Batterien", "Karten für Home Assistant", "Erweitert"]  # Steuerung: controlCard
     # „Allgemein“ ohne Entitätsfelder – höchstens ein Verweis
     for gone in ("Zuordnungen (Experten)", 'class="ov"', "outdoor-list", "power-list", "f-gas_sensor", "f-weather_entity",
                  "f-demand_sensor", "f-vacation_entity", "list=\"dl-any\"", "ROLES", "DISC."):
@@ -386,7 +386,7 @@ def test_rows_render_status_and_escape(tmp_path):
     # 0.58: Startseite mit drei Kacheln – rot je Seite nur, wenn Nötiges fehlt (2 beim Kessel)
     assert re.findall(r'data-page="(\w+)"', r["nav"]) == ["raeume", "kessel", "haus"] and 'class="nav-list set-tiles"' in r["nav"]
     assert '<span class="em-alert" id="em-alert-kessel">2</span>' in r["nav"] and 'id="em-alert-haus" hidden' in r["nav"]
-    assert r["sum"] == "6 von 41 gefunden · 2 nötige fehlen · 2 nicht verfügbar"  # 0.41: Heizbetrieb aktiviert; 0.76: +2 Rollen
+    assert r["sum"] == "6 von 42 gefunden · 2 nötige fehlen · 2 nicht verfügbar"  # 0.41: Heizbetrieb aktiviert; 0.76: +2 Rollen
     assert "<i>" not in r["extra"] and "&lt;i>=sensor.z" in r["extra"] and 'x&quot;>&lt;b>=sensor.y' in r["extra"]
     groups = re.findall(r'<details class="card em-group" id="em-g-(\w+)"', r["page"])
     # 0.43: „Entitäten“ zeigt nur gelesene Werte; Schreib-Entitäten, Räume, Personen und Ziele stehen bei ihrer Funktion

@@ -162,19 +162,13 @@ def test_valve_led_room_gets_percent_not_setpoints(tmp_path):
     assert loop.rooms["climate.wz"]["lead"] == "ventil"
 
 
-def test_check_after_60_s_and_three_failures_pause_the_room(tmp_path):
+def test_unconfirmed_command_is_logged_and_never_paused(tmp_path):
     eng, ha, loop, vp = vhouse(tmp_path)
-    vstep(eng, loop, vp, T0)
-    for k in range(1, 60):  # Entität zeigt weiter 30 %: nach je ARRIVE_S (0.73.4) schlägt die Prüfung fehl
+    for k in range(60):  # Entität zeigt weiter 30 %: seit 0.80 wird wiederholt, ohne Pause
         vstep(eng, loop, vp, T0 + k * 70)
-        if vp.state["rooms"]["climate.wz"].get("pause_until"):
-            break
-    st = vp.state["rooms"]["climate.wz"]
-    assert st["pause_until"] > T0 and "valve_check_failed" in [
-        r["action"] for r in eng.store.query("SELECT action FROM control_log ORDER BY rowid")]
-    n = len(writes(ha))
-    vstep(eng, loop, vp, T0 + 1000)
-    assert len(writes(ha)) == n  # pausiert: nichts geschrieben
+    log = [r["action"] for r in eng.store.query("SELECT action FROM control_log ORDER BY rowid")]
+    assert log.count("valve_check_failed") == 1
+    assert len(writes(ha)) >= 12
 
 
 def test_accepted_write_and_hand_hold(tmp_path):

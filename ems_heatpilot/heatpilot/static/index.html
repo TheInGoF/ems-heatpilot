@@ -478,6 +478,12 @@ details.fold > summary { color: var(--text-primary); font-weight: 500; }
 .alert .al-k { color: var(--err-text); font-weight: 600; }
 .alert .al-a { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-top: var(--s2); }
 .alerts .callout { margin: 0 0 var(--s2); }
+/* 0.80: Übersicht → Wartung */
+.wt-act { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s3) 0 var(--s2); }
+.wt-valves { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--s2) 0; }
+.wt-v { padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--r-s); font-size: var(--fs-small); color: var(--text-secondary); }
+.wt-v.on { border-color: var(--good); color: var(--text-primary); }
+.wt-facts { margin: 0 0 var(--s2); padding-left: 18px; color: var(--text-secondary); font-size: var(--fs-text); }
 .badge.ok { border-color: var(--good); color: var(--good-text); } .badge.warn { border-color: var(--warn); color: var(--warn-text); }
 .badge.err { border-color: var(--err); color: var(--err-text); } .badge.info { border-color: var(--series-1); color: var(--accent-text); }
 .seg.seg-b { padding: 3px; gap: 3px; background: var(--surface-2); border: 0; border-radius: var(--r); }
@@ -1070,6 +1076,12 @@ ul.rules li { margin: 3px 0; }
     <div id="chart-dhw-loss"></div>
   </div>
   </div>
+  <!-- 0.80: Auffüllmodus, Druckverlauf, Grenzen des Heizwassers (static/wartung.js) -->
+  <div id="ov-wartung" hidden>
+  <div class="card" id="wt-fill"><h2>Auffüllmodus</h2><p class="muted">Lade …</p></div>
+  <div class="card" id="wt-press"><h2>Druckverlauf</h2><p class="muted">Lade …</p></div>
+  <div class="card" id="wt-limit"><h2>Heizwasser begrenzen</h2><p class="muted">Lade …</p></div>
+  </div>
   <div id="ov-kessel" hidden>
   <div class="card nx-card" id="nx-flow">
     <h2>Nächste 12 Stunden</h2>
@@ -1154,6 +1166,7 @@ ul.rules li { margin: 3px 0; }
   </section>
 </main>
 <div id="tip"></div>
+<script src="wartung.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const fmt = (v, d = 1) => v === null || v === undefined || Number.isNaN(v) ? "–" : Number(v).toLocaleString("de-DE", { maximumFractionDigits: d, minimumFractionDigits: 0 });
@@ -1516,7 +1529,8 @@ async function loadLive() {
       n.gas_today === null || n.gas_today === undefined ? "" : `heute ${fmt(n.gas_today)} ${esc(n.gas_unit || "m³")}`
         + (n.gas_unit === "kWh" ? "" : ` · ${fmt(n.gas_today_kwh, 0)} kWh`)),
   ].join("");
-  const press = n.syspress === null || n.syspress === undefined ? "–" : `${fmt(n.syspress, 1)} bar` + (n.syspress < 1 ? " ⚠ niedrig – nachfüllen lassen" : n.syspress > 2.5 ? " ⚠ hoch" : "");
+  const press = n.syspress === null || n.syspress === undefined ? "–" : `${fmt(n.syspress, 1)} bar` + (n.syspress < 1 ? " ⚠ niedrig" : n.syspress > 2.5 ? " ⚠ hoch" : "")
+    + ` <a href="#" onclick="openFill();return false">${n.syspress < 1 ? "Auffüllmodus" : "Verlauf"} ›</a>`;
   $("live-kessel-head").innerHTML = [
     `Rücklauf ${fmt(n.ret)} °C` + (n.flow !== null && n.ret !== null ? ` (Spreizung ${fmt(n.flow - n.ret)} K)` : ""),
     `Pumpe ${pump}${n.pump_mod !== null ? ` ${fmt(n.pump_mod, 0)} %` : ""}${n.pump_delay ? ` · läuft ${fmt(n.pump_delay, 0)} min nach` : ""}`,
@@ -1840,8 +1854,7 @@ function ovLastHtml(c, d) {
   const w = l.kind === "dhw", k = l.kind === "boiler";
   const who = w ? esc(l.name || "Warmwasser-Soll") : k ? esc(l.name || "Kessel") : esc(shortName(l.name || l.room));
   const what = (w ? DHW_ACTION : k ? BOILER_ACTION : ACTION_NAME)[l.action] || esc(l.action);
-  const val = k ? boilerLogValue(l) : l.action === "disinfect_on" || l.value === null || l.value === undefined ? ""
-    : fmt(l.value) + " °C";  // Desinfektion eingeschaltet: die Aktion sagt es schon
+  const val = k ? boilerLogValue(l) : roomLogValue(l);
   const bad = /failed|missed|aborted/.test(l.action);
   return statusLine(bad ? "err" : "off", `${esc(timeOf(l.time))} · ${who} · ${what}${val && val !== "–" ? " " + val : ""}` +
     (l.reason ? ` <span class="muted">(${esc(l.reason)})</span>` : ""), link);
@@ -1859,7 +1872,11 @@ function renderOvStatus(lines = true) {
   $("ov-boiler-off").innerHTML = statusLine("off", b ? esc(b.status_text || "Kessel: aus") : "Lade …");
   if (c || d) $("ov-last").innerHTML = ovLastHtml(c, d);
 }
-const ACTION_NAME = { set_temperature: "Soll", set_hvac_mode: "Betriebsart", set_climate_timer: "Tado-Timer" };
+const ACTION_NAME = { set_temperature: "Soll", set_hvac_mode: "Betriebsart", set_climate_timer: "Tado-Timer",
+  valve_set: "Ventil", valve_manual: "„Manual mode“ an" };
+// Wert der Raum- und Warmwasser-Zeilen: Ventilstellung in %, Temperaturen in °C; „eingeschaltet“ sagt schon die Aktion
+const roomLogValue = (l) => ["disinfect_on", "valve_manual"].includes(l.action) || l.value === null || l.value === undefined ? ""
+  : fmt(l.value, l.action === "valve_set" ? 0 : 1) + (l.action === "valve_set" ? " %" : " °C");
 // Weg W (0.38): Warmwasser-Zeilen im Protokoll (kind „dhw“, Name „Warmwasser-Soll“) mit eigenen Aktionen; Weg B (0.41):
 // Kessel-Zeilen (kind „boiler“, Name „Kessel“, BOILER_ACTION) – Vorlauf-Soll in °C, Heizbetrieb an/aus; seit 0.42 die
 // Zeilen der Desinfektion (kind „dhw“, Name „Desinfektion“) – eingeschaltet, sonst die höchste Speichertemperatur
@@ -1883,8 +1900,7 @@ function renderHeatLog(c, d) {
     return `<tr${w ? ' class="log-dhw"' : k ? ' class="log-boiler"' : ""}><td style="white-space:nowrap">${esc(timeOf(l.time))}</td>` +
       `<td>${w ? DROP + esc(l.name || "Warmwasser-Soll") : k ? FLAME + esc(l.name || "Kessel") : esc(shortName(l.name || l.room))}</td>` +
       `<td>${(w ? DHW_ACTION : k ? BOILER_ACTION : ACTION_NAME)[l.action] || esc(l.action)}</td>` +
-      `<td>${k ? boilerLogValue(l) : l.action === "disinfect_on" ? "an"
-        : l.value === null || l.value === undefined ? "–" : fmt(l.value) + " °C"}</td><td>${esc(l.reason || "")}</td></tr>`;
+      `<td>${k ? boilerLogValue(l) : l.action === "disinfect_on" ? "an" : roomLogValue(l) || "–"}</td><td>${esc(l.reason || "")}</td></tr>`;
   }).join("");
 }
 async function loadHeat() {
@@ -1917,7 +1933,8 @@ function alertHtml(a) {
   const since = a.since ? ` <span class="muted">seit ${esc(timeOf(a.since))}</span>` : "";
   return `<div class="alert" role="alert" id="alert-${esc(a.key)}"><p class="al-t">⚠ ${esc(a.title)}${since}</p>` +
     `<p><span class="al-k">Ursache:</span> ${esc(a.cause)}</p><p><span class="al-k">Abhilfe:</span> ${esc(a.fix)}</p>` +
-    (a.action === "heat_on" ? `<div class="al-a">${heatOnBtn()}</div>` : "") + "</div>";
+    (a.action === "heat_on" ? `<div class="al-a">${heatOnBtn()}</div>` : "") +
+    (a.action === "fill" ? '<div class="al-a"><button type="button" class="btn primary big" onclick="openFill()">Zum Auffüllmodus</button></div>' : "") + "</div>";
 }
 function renderAlerts(list) {
   if (Array.isArray(list)) { ALERTS = list; if (!list.some((a) => a.key === "heat_off")) ALERT_MSG = ""; }
@@ -4012,11 +4029,12 @@ async function certPrint() {
 }
 
 // PDF erst prüfen, dann speichern – eine Fehlermeldung landet so nie als „leeres PDF“ auf dem Gerät
-async function certPdf(inline) {
-  const msg = $("cert-msg");
-  msg.textContent = "Erstelle Zertifikat …";
+const certPdf = (inline) => pdfOpen("api/certificate.pdf", "heatpilot-zertifikat", $("cert-msg"), inline);
+// PDF vom Add-on holen und anzeigen bzw. speichern – Zertifikat und Druckverlauf (wartung.js)
+async function pdfOpen(path, name, msg, inline) {
+  msg.textContent = "Erstelle PDF …";
   let r;
-  try { r = await fetch("api/certificate.pdf" + (inline ? "?inline=1" : ""), { cache: "no-store" }); }
+  try { r = await fetch(path + (inline ? (path.includes("?") ? "&" : "?") + "inline=1" : ""), { cache: "no-store" }); }
   catch (e) { msg.textContent = "Keine Verbindung zum Add-on: " + e; return; }
   const type = r.headers.get("content-type") || "";
   if (!r.ok || !type.includes("pdf")) {
@@ -4031,10 +4049,10 @@ async function certPdf(inline) {
   if (inline) { window.open(url, "_blank"); }
   else {
     const a = document.createElement("a");
-    a.href = url; a.download = `heatpilot-zertifikat-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}.pdf`;
+    a.href = url; a.download = `${name}-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}.pdf`;
     document.body.appendChild(a); a.click(); a.remove();
   }
-  msg.innerHTML = `Zertifikat erstellt (${fmt(blob.size / 1024, 1)} kB). Klappt das Speichern auf diesem Gerät nicht: <a href="api/certificate.pdf" download>direkter Link</a>.`;
+  msg.innerHTML = `PDF erstellt (${fmt(blob.size / 1024, 1)} kB). Klappt es auf diesem Gerät nicht: <a href="${path}" download>direkter Link</a>.`;
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
@@ -4149,7 +4167,7 @@ function reveal(anchor) {
 }
 // Übersicht (0.43): Startseite (Status, Empfehlungen, Ersparnis, Bereiche, Lernstand, Modelle) und Unterseiten im
 // Muster der Einstellungen. Alle Unterseiten stehen im DOM (hidden); die zuletzt offene merkt sich store (hp-ov-page)
-const OV_PAGES = [["start", "Start"], ["haus", "Haus"], ["raeume", "Räume"], ["warmwasser", "Warmwasser"], ["kessel", "Kessel"],
+const OV_PAGES = [["start", "Start"], ["haus", "Haus"], ["raeume", "Räume"], ["warmwasser", "Warmwasser"], ["kessel", "Kessel"], ["wartung", "Wartung"],
   ["anwesenheit", "Gewohnheiten"], ["vorschau", "Vorschau"]];
 const OV_KEYS = OV_PAGES.map((p) => p[0]);
 let OV_PAGE = "start", OV_BURNER = "starts", LAST_SUMMARY_HIST = null;
@@ -4161,6 +4179,7 @@ function ovInfo(k) {
   if (k === "raeume") return s.rooms.length ? `${s.guards.rooms_ok} von ${s.guards.rooms_total} gelernt` : "keine Räume";
   if (k === "warmwasser") return s.dhw.charges ? `${fmt(s.dhw.charges, 0)} Ladungen gemessen` : "";  // 0.58: Temperatur steht unter Jetzt
   if (k === "kessel") return `${fmt(s.cycling.starts, 0)} Starts heute`;
+  if (k === "wartung") return s.boiler && s.boiler.sys_press !== null && s.boiler.sys_press !== undefined ? `Druck ${fmt(s.boiler.sys_press, 1)} bar` : "";
   if (k === "anwesenheit") return s.persons.length ? `${s.persons.filter((p) => p.home).length} von ${s.persons.length} zu Hause` : "";
   const w = PV && PV.preview && PV.preview.writes_24h; if (!w) return "";
   const n = Object.values(w).reduce((a, x) => a + (x || 0), 0);
@@ -4194,6 +4213,7 @@ function drawOverview() {
   if (OV_PAGE === "vorschau") drawPreview();
   if (OV_PAGE === "warmwasser" || OV_PAGE === "kessel") drawNext();  // volle Breite der sichtbaren Karte
   if (OV_PAGE === "raeume" && OV_VALVE) ovValve(OV_VALVE, false);
+  if (OV_PAGE === "wartung") loadWartung().catch(() => {});
   if (OV_PAGE === "anwesenheit") { loadPresence().catch(() => {}); loadHabits().catch(() => {}); }
 }
 // 0.67: Gelernte Gewohnheiten je Wochentag und Stunde – schlafend (Nachtzeiten), abwesend (Personen), sonst wach
@@ -4403,7 +4423,7 @@ async function saveRef() {
 // 0.61: Kessel und Haus auf einen Blick (Konzeptpapier, Abschnitt 5) – die eingestellten Aktoren und Sensoren als
 // Gerätekarten (Wert, Einheit, Verbindung) aus der Zuordnung der Entitäten; geändert wird weiter unten bzw. unter Experte
 const GLANCE = {
-  kessel: ["Kessel auf einen Blick", [["Schreibt HeatPilot", ["flow_set_entity", "heating_switch_entity", "period_set_entity", "dhw_set_entity", "disinfect_entity"]],
+  kessel: ["Kessel auf einen Blick", [["Schreibt HeatPilot", ["flow_set_entity", "heating_switch_entity", "period_set_entity", "heating_temp", "hyst_off", "dhw_set_entity", "disinfect_entity"]],
     ["Liest HeatPilot", ["flow_temp", "sel_flow_temp", "return_temp", "burner_on", "burner_power", "dhw_temp", "dhw_active"]]]],
   haus: ["Haus auf einen Blick", [["Außen", ["outdoor_sensors", "weather_entity"]], ["Verbrauch", ["gas_sensor", "demand_sensor", "power_sensors"]],
     ["Anwesenheit", ["persons", "vacation_entity"]]]],
@@ -5893,7 +5913,7 @@ function dhwOpenReady() {
 // werden sie nur angeordnet; die Oberfläche schreibt nichts an den Kessel.
 const BOILER_LABEL = { aus: "Aus", trocken: "Beobachten", heatpilot: "HeatPilot steuert" };
 const BOILER_WHAT = { flow: "Vorlauf-Soll", heating: "Heizbetrieb" };
-const BOILER_ACTION = { flow_set: "Vorlauf-Soll gesetzt", heating_on: "Heizbetrieb an", heating_off: "Heizbetrieb aus",
+const BOILER_ACTION = { flow_set: "Vorlauf-Soll gesetzt", limit_set: "Heizwasser begrenzt", heating_on: "Heizbetrieb an", heating_off: "Heizbetrieb aus",
   boiler_dry: "würde schreiben", boiler_check_failed: "nicht übernommen", boiler_foreign: "fremde Änderung",
   boiler_paused: "pausiert", boiler_resumed: "wieder eingeschaltet",
   // Antipendelzeit anpassen (boiler_period): Wert in Minuten
@@ -5951,6 +5971,7 @@ function boilerUpdate(b, rd, note) {
   if (BOILC && b) { BOILC.status = b; if (rd) BOILC.readiness = rd; }
   renderBoilerLine("ov-boiler", b, note);  // 0.43: nur noch in Übersicht → Status
   if ($("boiler-box") && BOILC) $("boiler-box").innerHTML = boilerBoxHtml(BOILC.status, BOILC.readiness, note);
+  if ($("limit-box") && BOILC) $("limit-box").innerHTML = limitHtml(BOILC.status);
   if ($("ready-box") && HEAT && HEAT.readiness) renderReadyBox(HEAT.readiness);
 }
 function boilerOpenSettings() { BOILER_OPEN = true; openSettings("kessel"); boilerScroll(); }
@@ -6224,6 +6245,7 @@ function boilerOpenReady() {
 // tragen beim Heizbetrieb 1/0 – der Grund nennt, worum es geht)
 function boilerLogValue(l) {
   if (/^boiler_period/.test(l.action)) return l.value === null || l.value === undefined ? "" : `${fmt(l.value, 0)} min`;
+  if (l.action === "limit_set") return "";  // Name, alter und neuer Wert stehen im Grund
   if (l.action === "heating_on" || l.action === "heating_off") return l.action === "heating_on" ? "an" : "aus";
   const heat = l.action !== "flow_set" && /^(?:(?:Trockenlauf|Beobachten): würde )?Heizbetrieb/.test(l.reason || "");
   return boilerVal(heat ? "heating" : "flow", l.value);
@@ -6750,9 +6772,12 @@ function renderSettings() {
     part("kessel", card("Kesseldaten", `<p>Für das Zertifikat und die Abnahme durch die Räume. 0 = unbekannt bzw. Wert von EMS-ESP.</p><div class="form-grid">
       ${field("Nennleistung Kessel (kW)", num("f-boiler_nominal_kw", s.boiler_nominal_kw, "0.1"), "Typenschild, z. B. 18")}
       ${field("Kleinste Leistung (%)", num("f-boiler_min_power_pct", s.boiler_min_power_pct, "1"), minPowerHint(BPOW))}
-      ${field("Maximale Vorlauftemperatur (°C)", num("f-max_flow_temp", s.max_flow_temp, "1"))}
     </div>`) +
-    card("Kessel steuern", boilerSectionHtml(s, BOILC) + emInline("kessel_hp")), true) +  // Weg B (0.41), oben
+    card("Kessel steuern", boilerSectionHtml(s, BOILC) + emInline("kessel_hp")) +
+    card("Heizwasser begrenzen", `<div class="form-grid">
+      ${field("Maximale Vorlauftemperatur (°C)", num("f-max_flow_temp", s.max_flow_temp, "1"), "HeatPilot fordert nie mehr an. Bei „HeatPilot steuert“ senkt es auch die Heiztemperatur am Kessel darauf – sie gilt, wenn HeatPilot ausfällt.")}
+      ${field("Ausschaltdifferenz höchstens (K)", num("f-boiler_hyst_max", s.boiler_hyst_max ?? 0, "1"), "So weit über dem Vorlauf-Soll geht der Brenner erst aus. 0 = Wert des Kessels, sonst 2 bis 20. Klein = weniger heiß, aber mehr Starts. Bei 0 kommt der Wert von vorher zurück.")}
+    </div><div class="dhw-box" id="limit-box">${limitHtml((BOILC || {}).status)}</div>`), true) +  // Weg B (0.41), oben
     part("haus", card("Benachrichtigungen", emInline("benachrichtigungen"))) +
     part("haus", card("Batterien",
       '<p class="muted">HeatPilot warnt bei höchstens 20 % Ladung oder wenn das Gerät eine schwache Batterie meldet. Die Ziele wählst du unter „Benachrichtigungen“.</p>' +
@@ -6826,7 +6851,7 @@ function collect() {
   // Tag „aus“ und Uhrzeit geleert (das Feld ist dann gesperrt): die gespeicherte Uhrzeit bleibt
   if (!out.dhw_disinfect_day && !out.dhw_disinfect_time) delete out.dhw_disinfect_time;
   for (const k of ["gas_calorific_value", "gas_z_number", "gas_price_eur_per_kwh", "gas_base_fee_eur_per_year",
-                   "away_temp", "night_temp", "max_flow_temp", "design_outdoor_temp", "dhw_min_temp", "preheat_max_h",
+                   "away_temp", "night_temp", "max_flow_temp", "boiler_hyst_max", "design_outdoor_temp", "dhw_min_temp", "preheat_max_h",
                    "away_distance_pct", "arrival_margin_k",  // 0.49: Abwesenheit nach Entfernung, Ankunft knapp unter Komfort
                    "dhw_comfort_temp", "dhw_max_temp", "dhw_disinfect_temp", "living_area_m2", "boiler_nominal_kw", "boiler_min_power_pct", "sample_interval_s", "backfill_days", "statistics_backfill_days", "keep_days"]) out[k] = v("f-" + k);
   if ($("f-boiler_idle")) out.boiler_idle = $("f-boiler_idle").value;  // 0.46.5: wenn kein Raum Wärme braucht

@@ -150,7 +150,8 @@ def test_repeated_save_keeps_pending_confirmation_and_writes_only_new_valve(tmp_
         app.eng.states[VALVE2]["state"] = str(before["check"]["value"])
         await main.valve_pid_step(app, ts + 90)
         assert "check" not in app.eng.valve_pid.state["rooms"][hall]
-        assert len(app.ha.calls) == 3
+        again = [c["target"]["entity_id"] for c in app.ha.calls[3:]]  # 0.80: nur Unbestätigtes noch einmal
+        assert len(again) == 2 and VALVE3 in again and VALVE2 not in again
     asyncio.run(scenario())
 
 

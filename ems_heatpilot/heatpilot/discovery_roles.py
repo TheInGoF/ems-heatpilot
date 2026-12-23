@@ -29,6 +29,8 @@ BOILER_ROLES: dict[str, tuple[str, ...]] = {
     "min_period": ("burnminperiod", "burner_min_period"),
     "hyst_on": ("boilhyston", "hysteresis_on_temperature"),
     "hyst_off": ("boilhystoff", "hysteresis_off_temperature"),
+    # Eigene Heiztemperatur des Kessels (Obergrenze): HeatPilot setzt sie auf die maximale Vorlauftemperatur (0.80)
+    "heating_temp": ("heatingtemp", "heating_temperature"),
     "min_power": ("burnminpower", "burner_min_power"),
     "max_power": ("burnmaxpower", "burner_max_power"),
     "nom_power": ("nompower", "nominal_power", "nominal_Power"),
@@ -95,6 +97,7 @@ ROLE_LABELS: dict[str, str] = {
     "min_period": "Antipendelzeit",
     "hyst_on": "Einschaltdifferenz",
     "hyst_off": "Ausschaltdifferenz",
+    "heating_temp": "Heiztemperatur (Obergrenze)",
     "min_power": "Minimale Brennerleistung",
     "max_power": "Maximale Brennerleistung",
     "nom_power": "Nennleistung (kW)",

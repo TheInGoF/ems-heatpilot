@@ -27,7 +27,7 @@ const setTimeout = () => 1, clearTimeout = () => {};
 """
 NAMES = ("fmt", "esc", "clock", "timeOf", "READY", "readyDot", "readyRest", "readyLine", "ST_DOT", "statusLine", "more",
          "navRow", "seg", "kpi", "eid", "PHASE", "ctl", "managing", "unreachable", "boostLeft", "roomState", "heatStatus",
-         "modeText", "ctlRooms", "shortName", "ovRoomsHtml", "ACTION_NAME", "DHW_ACTION", "BOILER_ACTION", "degC",
+         "modeText", "ctlRooms", "shortName", "ovRoomsHtml", "ACTION_NAME", "roomLogValue", "DHW_ACTION", "BOILER_ACTION", "degC",
          "boilerVal", "boilerLogValue", "heatLogRows", "ovLastHtml", "WEEKDAYS", "SEQ_N", "_lin", "_gam", "toOklch",
          "fromOklch", "seqRamp", "seqStep", "heatLegend", "heatMsg", "leftText", "hm", "tileColors", "EMS_LOCK", "ctlInfo",
          "valveGuideLine", "VD_RULE", "ownText", "tileSoll", "ownLed", "ownMode", "roomDlg")

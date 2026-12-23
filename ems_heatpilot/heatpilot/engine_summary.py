@@ -241,7 +241,7 @@ class SummaryMixin:
             "flow_calculated": num(self._thermo("hc_calc_flow")),
             "min_period": num(self._boiler("min_period")),
             "hyst_on": num(self._boiler("hyst_on")),
-            "hyst_off": num(self._boiler("hyst_off")),
+            "hyst_off": num(self._boiler("hyst_off")), "sys_press": num(self._boiler("sys_press")),  # 0.80: „Wartung“
             "heating_off": flag(self._boiler("heating_off")),
             "heat_enabled": self.heat_enabled(),
             "hc_mode": self._thermo("hc_mode"),

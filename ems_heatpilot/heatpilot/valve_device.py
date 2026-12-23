@@ -13,6 +13,7 @@ from .values import num
 
 _POSITION = re.compile(r"(?:^| )(?:valve (?:position|opening|pos)|ventil ?(?:stellung|position|öffnung|oeffnung))"
                        r"(?: percent| prozent)?(?: [0-9]+)?$")
+_MANUAL = re.compile(r"(?:^| )manual mode$")
 _LIMIT = re.compile(r"\b(?:max|min|maximum|minimum|limit|offset|calibration|grenze|korrektur)\b")
 
 
@@ -46,6 +47,23 @@ def info(climate: str, idx, states: dict) -> dict:
     hits = [e for e in idx.siblings(climate, "number.") if _matches(e, idx.entity[e], states.get(e))]
     return {"valve_only": shelly(climate, idx), "valve_suggestion": hits[0] if len(hits) == 1 else None,
             "valve_ambiguous": len(hits) > 1}
+
+
+def manual_switches(rooms, idx) -> dict[str, str]:
+    """{Ventil-Entität: Schalter „Manual mode“} am selben Gerät (Shelly TRV über Zigbee2MQTT, 0.80) – nur der direkt
+    geführten Ventile, nur bei genau einem Treffer."""
+    out = {}
+    for valve in room_lead.valve_rooms(rooms):
+        hits = []
+        for eid in idx.siblings(valve, "switch."):
+            reg = idx.entity[eid]
+            names = [re.sub(r"[\W_]+", " ", str(v).lower()).strip()
+                     for v in (reg.get("translation_key"), reg.get("original_name"), eid) if v]
+            if not reg.get("disabled_by") and any(_MANUAL.search(n) for n in names):
+                hits.append(eid)
+        if len(hits) == 1:
+            out[valve] = hits[0]
+    return out
 
 
 def resolve(d: dict, idx, states: dict, existing=()) -> dict:

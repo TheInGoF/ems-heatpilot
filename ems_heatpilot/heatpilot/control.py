@@ -38,6 +38,12 @@ Seit 0.77 (Knopf „Heizen einschalten“) noch einer: ``switch.turn_off`` auf d
 EMS-ESP (``release_heating_off`` in ``boiler_write``; ``heat_stop.check_call``: nur diese, nur ausschalten, ohne
 Daten, verfügbar) – nie einschalten, nie dieselbe Entität wie Heizbetrieb oder Desinfektion.
 
+Seit 0.80 ``switch.turn_on`` auf „Manual mode“ der ventilgeführten Shelly TRV (``set_manual``;
+``room_lead.check_manual_call``: nur diese Schalter, nur einschalten, nur wenn sie „aus“ melden).
+
+Dazu ``number.set_value`` auf Heiztemperatur (Obergrenze) und Ausschaltdifferenz des Kessels
+(``boiler_limits.LimitWrite``: nur diese zwei, ganze Grad in den Grenzen, gesperrt wie das Vorlauf-Soll).
+
 Alles andere – andere Dienste, andere ``number``-Entitäten, Werte außerhalb der Grenzen, Entitäten außerhalb der
 gewählten Räume – wird hart abgewiesen (``PermissionError``). Ebenso seit 0.36.3 jeder Schreibvorgang auf den
 Heizkreis von EMS-ESP (``climate.…_thermostat_hc1``), auch wenn er als Raum gewählt ist: Gehört das Ziel zu einem Raum
@@ -60,7 +66,7 @@ import asyncio
 import logging
 import time
 
-from . import boiler_period, disinfect_entity, heat_stop, room_lead
+from . import boiler_limits, boiler_period, disinfect_entity, heat_stop, room_lead
 from .boiler_write import BoilerWrite
 from .config import NOTIFY_TARGET
 from .dhw_entity import check_call as dhw_check_call
@@ -70,7 +76,7 @@ from .ha_client import HAConnectionLost
 
 log = logging.getLogger(__name__)
 
-# ("number", "set_value") nur für Warmwasser-Soll (0.38), Vorlauf-Soll (Weg B, 0.41) und Antipendelzeit (0.48),
+# ("number", "set_value") nur für Warmwasser-Soll (0.38), Vorlauf-Soll (Weg B, 0.41), Antipendelzeit (0.48), Begrenzung (0.80),
 # ("switch", "turn_on"/"turn_off") nur für den Heizbetrieb (Weg B, 0.41), "turn_on" für den Schalter der Desinfektion (0.42)
 ALLOWED = {("tado", "set_climate_timer"), ("climate", "set_temperature"), ("climate", "set_hvac_mode"),
            ("number", "set_value"), ("switch", "turn_on"), ("switch", "turn_off")}
@@ -101,7 +107,7 @@ def _num(value) -> float | None:
         return None
 
 
-class Control(boiler_period.PeriodWrite, BoilerWrite):
+class Control(boiler_period.PeriodWrite, boiler_limits.LimitWrite, BoilerWrite):
     def __init__(self, ha, store, rooms: list, states: dict | None = None, dhw_entity: str | None = None,
                  dhw_limits: tuple[float, float] | None = None, notify_targets=(), boiler: dict | None = None,
                  boiler_lock=None, disinfect: str | None = None, disinfect_lock=None,
@@ -129,6 +135,7 @@ class Control(boiler_period.PeriodWrite, BoilerWrite):
         self.flow_max, self.floors, self.boiler_lock = b.get("max"), list(b.get("floors") or ()), boiler_lock
         self.flow_pump = bool(b.get("pump", True))  # 0.46.5: kein Bedarf – Vorlauf-Soll ab PUMP_FLOW unter 35 °C
         self.period_entity = boiler_period.entity_for(b, self.dhw_entity)  # 0.48: Antipendelzeit (``period``)
+        self.limits = self._limit_entities(b)  # 0.80: Heiztemperatur und Ausschaltdifferenz (``limits``)
         ok = str(disinfect or "").startswith("switch.") and disinfect != self.heat_entity
         self.disinfect_entity, self.disinfect_lock = (disinfect if ok else None), disinfect_lock
         # 0.77: „Heizen abschalten“ von EMS-ESP – nur ausschalten, nur auf Knopfdruck (``release_heating_off``)
@@ -141,6 +148,7 @@ class Control(boiler_period.PeriodWrite, BoilerWrite):
             log.error(self.conflict)
         # 0.51: {Ventil-Entität: Raumname} der ventilgeführten Räume – die einzigen erlaubten Ventil-Schreibziele
         self.valves: dict[str, str] = {e: n for e, n in (valves or {}).items() if str(e).startswith("number.")}
+        self.manual: set[str] = set()  # 0.80: „Manual mode“ dieser Ventile (``main._build_control``) – nur einschalten
         self._flow_sent: tuple[int, float] | None = None  # zuletzt geschriebenes Vorlauf-Soll (Wert, Zeit)
         self._services: tuple[float, dict] | None = None
         self.groups: dict[str, Room] = {}
@@ -264,8 +272,12 @@ class Control(boiler_period.PeriodWrite, BoilerWrite):
             room_lead.check_valve_call(self.valves, entity_id, data, self._state(entity_id))
         elif domain == "number" and entity_id == self.period_entity:  # Antipendelzeit (0.48)
             self._check_period(entity_id, data)
+        elif domain == "number" and entity_id in self.limits.values():  # Begrenzung des Heizwassers (0.80)
+            self._check_limit(entity_id, data)
         elif domain == "number":  # das eingestellte Warmwasser-Soll (0.38), in den Grenzen
             dhw_check_call(entity_id, self.dhw_entity, self.dhw_limits, data, self._state(entity_id))
+        elif domain == "switch" and entity_id in self.manual:  # Ventilsteuerung des Shelly TRV (0.80)
+            room_lead.check_manual_call(self.manual, entity_id, service, data, self._state(entity_id))
         elif domain == "switch" and self.release_entity and entity_id == self.release_entity:  # Heizen ein (0.77)
             heat_stop.check_call(entity_id, self.release_entity, service, data, self._state(entity_id))
         elif domain == "switch" and self.disinfect_entity and entity_id == self.disinfect_entity:  # Desinfektion (0.42)
@@ -300,6 +312,12 @@ class Control(boiler_period.PeriodWrite, BoilerWrite):
         if entity_id not in self.valves:
             raise PermissionError(f"Ventilstellung: Schreiben auf {entity_id} gesperrt – kein ventilgeführter Raum")
         await self._call("number", "set_value", entity_id, {"value": value}, reason, action="valve_set")
+
+    async def set_manual(self, entity_id: str, reason: str) -> None:
+        """„Manual mode“ eines ventilgeführten Shelly TRV einschalten (seit 0.80) – Prüfung in ``_call``."""
+        if entity_id not in self.manual:
+            raise PermissionError(f"„Manual mode“: Schalten von {entity_id} gesperrt – kein ventilgeführter Raum")
+        await self._call("switch", "turn_on", entity_id, {}, reason, action="valve_manual")
 
     async def set_dhw(self, value: int, reason: str) -> None:
         """Warmwasser-Soll schreiben (Weg W, seit 0.38): ``number.set_value`` auf ``dhw_entity`` – die Prüfung

@@ -36,10 +36,10 @@ zusätzlich **gegenüber festem Zeitplan** – Stunden je Woche weniger geheizt 
 Abwesenheit, ohne „Gelernte Zeiten verwenden“ als „möglich“ – und **gegenüber früher**: Heizgas je Gradtag (G 20/15,
 nur Heiztage unter 15 °C, ohne Warmwasser) der letzten 30 Tage gegen einen **selbst gewählten Vergleichszeitraum**,
 damit Zeiten mit früheren Automationen oder Tado-Zeitplänen ausgeschlossen werden können; je Zeitraum mindestens
-7 Heiztage) und die Unterseiten Haus, Räume, Warmwasser, Kessel, Anwesenheit und
-Vorschau. **Live** zeigt die Messwerte der letzten Stunden. **Einstellungen** öffnet eine Startseite mit drei Kacheln (seit 0.61 oben auf Kessel und Haus „auf einen Blick“:
+7 Heiztage) und die Unterseiten Haus, Räume, Warmwasser, Kessel, [Wartung](#wartung-auffüllen-druckverlauf-grenzen-seit-080),
+Gewohnheiten und Vorschau. **Live** zeigt die Messwerte der letzten Stunden. **Einstellungen** öffnet eine Startseite mit drei Kacheln (seit 0.61 oben auf Kessel und Haus „auf einen Blick“:
 die eingestellten Aktoren und Sensoren als Gerätekarten mit Wert und Verbindung): **Räume** (Räume, Steuerung, Nachtzeiten), **Kessel**
-(Warmwasser, Desinfektion, Kessel steuern, Kesseldaten) und **Haus** (EMS-ESP, Haus, Gas & Kosten, Anwesenheit &
+(Warmwasser, Desinfektion, Kessel steuern, Heizwasser begrenzen, Kesseldaten) und **Haus** (EMS-ESP, Haus, Gas & Kosten, Anwesenheit &
 Urlaub, Benachrichtigungen, Karten, seit 0.66 auch Gewohnheiten erkennen). Seit 0.66 höchstens zwei Klicks tief:
 Jede Seite zeigt nur Kacheln – je Abschnitt eine, bei Räume zusätzlich je Raum eine; ein Klick öffnet eine Unterseite
 mit nur diesem Abschnitt bzw. Raum, „‹ Räume“ führt zurück. Seltenes (gelesene Entitäten, Regler, Erweitert) steht als
@@ -633,7 +633,7 @@ Steuerung `GET /api/boiler/<kurzname>` ab (bei neueren EMS-ESP liegen die Warmwa
 | Heizen abschalten | `heatingoff` | Info |
 | Antipendelzeit | `burnminperiod` | Info (nur lesen) |
 | Pumpennachlauf | `pumpdelay` | Info |
-| Heiztemperatur (Obergrenze) | `heatingtemp` | Info |
+| Heiztemperatur (Obergrenze) | `heatingtemp` | Info – HeatPilot senkt sie auf die maximale Vorlauftemperatur (seit 0.80) |
 | Desinfektion | `wwdisinfecting` / `dhw/disinfecting` | Info – nötig mit Desinfektionstermin |
 
 „Alle 5 nötigen Steuerungen vorhanden und schreibbar – HeatPilot kann den Kessel übernehmen (Schalter „Kessel über
@@ -1298,8 +1298,9 @@ Deutet der Name nicht darauf hin, ist das erlaubt (andere Kessel heißen anders)
 da. Alles andere – andere Entitäten, andere Dienste, andere Werte – weist HeatPilot im Code hart ab; bei „Aus“ und
 „Trockenlauf“ gibt es den Schreibweg gar nicht.
 
-**Was geschrieben wird** – nur diese zwei Aufrufe: `number.set_value` auf das Vorlauf-Soll, **ganze Grad von 35 °C
-bis zum höchsten Vorlauf** („Maximale Vorlauftemperatur“, Einstellungen → Kessel) und **nie über der Fußboden-Grenze** (mit den Messwerten
+**Was geschrieben wird** – nur diese zwei Aufrufe (dazu, wenn eingeschaltet, die [Antipendelzeit](#kessel-über-heatpilot-weg-b) und seit
+0.80 die [Grenzen des Heizwassers](#heizwasser-begrenzen)): `number.set_value` auf das Vorlauf-Soll, **ganze Grad von 35 °C
+bis zum höchsten Vorlauf** („Maximale Vorlauftemperatur“, Einstellungen → Kessel → Heizwasser begrenzen) und **nie über der Fußboden-Grenze** (mit den Messwerten
 von jetzt geprüft, unmittelbar vor jedem Schreiben), innerhalb der Grenzen, die Home Assistant für die Entität meldet
 (das Ziel wird schon darauf begrenzt); und `switch.turn_on`/`switch.turn_off` auf den Heizbetrieb – **eingeschaltet nur,
 wenn das Vorlauf-Soll am Kessel bekannt ist und höchstens bei der Grenze liegt** (oder HeatPilot es im selben Schritt
@@ -1492,8 +1493,9 @@ HeatPilot anhalten und nach einer Stunde nachsehen, ob die Automation lief.
 5. HeatPilot **schreibt** – im Protokoll steht jeder Schreibvorgang mit Grund. In den ersten Stunden beobachten, ob das
    Vorlauf-Soll ohne Regler stehen bleibt: Manche Kessel erwarten das Soll regelmäßig vom Regler und fallen sonst auf
    eigene Werte zurück. Prüfungen, die nach einer Weile „nicht übernommen“ melden, oder fremde Änderungen ohne
-   Automation deuten darauf hin. Als zusätzlichen Schutz die Heiztemperatur am Kessel (`heatingtemp`, Obergrenze des
-   Kessels) höchstens auf die strengste Fußboden-Grenze stellen.
+   Automation deuten darauf hin. Die Heiztemperatur am Kessel (`heatingtemp`) senkt HeatPilot seit 0.80 selbst auf die
+   maximale Vorlauftemperatur. Mit Fußbodenheizung stellst du sie am besten noch tiefer, höchstens auf die strengste
+   Fußboden-Grenze – einen kleineren Wert lässt HeatPilot stehen.
 
 **Anzeige:** Die Karte in den Einstellungen zeigt unter dem Schalter, welche zwei Entitäten gelten (gewählt unter
 Einstellungen → Haus → Experte → Kessel über HeatPilot), die Wahl
@@ -1509,6 +1511,57 @@ an/aus, würde schreiben, nicht übernommen, fremde Änderung, pausiert, wieder 
 Vorschau sagt bei „HeatPilot setzt“ ohne Pause und Sperre „schreibt“ statt „würde schreiben“ – sie zeigt den Plan aus dem
 Bedarf; Abnahme-Untergrenze, Zuschlag und Takt-Boost rechnet HeatPilot live dazu. Abfragen: `GET api/boiler` (Status und
 Bereitschaft), `POST api/boiler/resume` („wieder einschalten“ – ohne Pause Antwort 409, es ändert sich nichts).
+
+### Heizwasser begrenzen
+
+Seit 0.80 unter **Einstellungen → Kessel → Heizwasser begrenzen**, der Stand auch unter **Übersicht → Wartung**. Beim Heizen wird
+das Wasser höchstens **maximale Vorlauftemperatur + Ausschaltdifferenz** warm, z. B. 50 + 5 = 55 °C.
+
+| Einstellung | Wirkung |
+|---|---|
+| **Maximale Vorlauftemperatur (°C)** | HeatPilot fordert nie mehr an. Bei „HeatPilot steuert“ senkt es auch die eigene Heiztemperatur des Kessels (`heatingtemp`, ab Werk oft 90 °C) darauf. Sie gilt, wenn HeatPilot ausfällt oder gesperrt ist. |
+| **Ausschaltdifferenz höchstens (K)** | So weit über dem Vorlauf-Soll geht der Brenner erst aus (`boilhystoff`). 0 = Wert des Kessels, sonst 2–20 K. Klein: weniger heiß, aber mehr Brennerstarts. |
+
+- HeatPilot schreibt nur, wenn der Kessel über der Grenze liegt. Kleinere Werte bleiben stehen.
+- Nach 60 s liest es zurück und wiederholt nach 1, 5 und dann je 60 min. Nach drei Versuchen kommt eine Meldung.
+- Zurück: Ausschaltdifferenz auf 0 stellt den Wert von vorher wieder her; eine höhere maximale Vorlauftemperatur hebt
+  auch die Heiztemperatur wieder an (höchstens bis zum Wert von vorher). Erst danach „Kessel über HeatPilot“ ausschalten –
+  dann schreibt HeatPilot nichts mehr, und die Werte bleiben, wie sie sind.
+- **Warmwasser:** Den Speicher lädt der Kessel mit seinem eigenen Soll (Warmwasser-Soll + Zuschlag, oft 70–75 °C). Das
+  begrenzt HeatPilot nicht.
+- Gesperrt wie das Vorlauf-Soll (Regler am Bus, Pause, „Heizen abschalten“).
+
+## Wartung: Auffüllen, Druckverlauf, Grenzen (seit 0.80)
+
+**Übersicht → Wartung** sammelt, was du beim Nachfüllen und für den Heizungsbauer brauchst. Bei zu wenig Druck führen der
+Knopf in der roten Meldung und der Link am Druck unter **Live** dorthin.
+
+### Auffüllmodus
+
+Ein Knopf statt „alle Räume auf 25 °C“, für **30 Minuten**:
+
+1. alle geführten Ventile auf **100 %**, wiederholt, bis jedes Ventil es zeigt (auch nach einem Handeingriff oder in
+   einer Lüftungspause),
+2. Heizbetrieb an mit **35 °C** Vorlauf, damit die Pumpe läuft – niedrig, weil warmes Wasser den Druck hebt und man sonst zu
+   wenig nachfüllt,
+3. danach oder mit **Beenden** regelt HeatPilot Ventile und Kessel sofort wieder normal.
+
+Die Karte zeigt Restzeit, Druck (Ziel etwa 1,5 bar), Pumpe und jedes Ventil. Lädt gerade Warmwasser, läuft die Heizungspumpe erst
+danach. Die Pumpe schaltet HeatPilot nur mit „Kessel über HeatPilot“; der Auffüllmodus braucht „HeatPilot steuert“.
+Beginn, Ende und Druck stehen im Anlagen-Protokoll. Einen Neustart übersteht er, das Ende bleibt gleich.
+
+### Druckverlauf für den Heizungsbauer
+
+- **Kurve** über 7, 30, 90 Tage oder 1 Jahr: tiefster und höchster Druck je Tag (bei 7 Tagen je Stunde), Nachfüllungen als Striche.
+- **Nachfüllungen** mit Datum, Druck vorher → nachher, Tagen seit der vorigen und Druckverlust danach. Seit 0.80 erkennt
+  HeatPilot auch langsames Füllen: 0,3 bar mehr in 15 min, abzüglich 0,03 bar je Grad, das der Rücklauf wärmer wurde. Beim ersten
+  Start durchsucht es alle gespeicherten Messwerte.
+- **Druckverlust** in bar je Tag: tiefster Tagesdruck nach einer Füllung gegen den vor der nächsten.
+- **Beobachtungen:** höchster Druck und die Schwankung kalt/warm. Schwankt der Druck unter 0,9 bar deutlich stärker, passt das zu
+  einem Ausdehnungsgefäß, das unter seinem Vordruck leer ist – ein Hinweis, kein Nachweis.
+- **PDF:** „Für den Heizungsbauer (PDF)“ macht daraus eine Seite A4 ohne Namen und Adressen.
+
+Abfragen: `GET api/fill`, `POST api/fill/start`, `POST api/fill/stop`, `GET api/pressure?days=90`, `GET api/pressure.pdf?days=90`.
 
 ## Benachrichtigungen
 
@@ -1569,14 +1622,14 @@ kommt als Meldung aufs Handy:
 | Heizen ist abgeschaltet – kein Raum wird warm | „Heizen abschalten“ (EMS-ESP, `heatingoff`) ist an | Knopf **„Heizen einschalten“** |
 | Kessel gestört | Störcode am Kessel seit 60 s | Display ablesen, entstören, ggf. Wasser nachfüllen |
 | Kessel heizt nicht | Kessel verwirft das Vorlauf-Soll seit 15 min (nur „Kessel über HeatPilot“) | Display ablesen, ggf. entstören bzw. nachfüllen |
-| Zu wenig Wasser | Anlagendruck unter 0,8 bar seit 10 min | Heizungswasser nachfüllen |
+| Zu wenig Wasser | Anlagendruck unter 0,8 bar seit 10 min | Heizungswasser nachfüllen – Knopf **„Zum Auffüllmodus“** (seit 0.80) |
 
 **„Heizen einschalten“** schaltet in Home Assistant die Entität „Heizen abschalten“ von EMS-ESP aus
 (`switch.turn_off`, nur diese Entität, nie einschalten – `Control` weist alles andere ab). Der Kessel heizt im nächsten
 Schritt wieder (höchstens 30 s); bis EMS-ESP den neuen Stand meldet, zeigt die Seite „wird ausgeschaltet …“.
 Ohne „Kessel über HeatPilot“ führt HeatPilot den Kessel danach nicht: Er heizt nach dem Regler bzw. – ohne Regler –
 nach seiner eigenen **Heiztemperatur** in EMS-ESP (`heatingtemp`, Obergrenze, ab Werk oft 90 °C). Bei Fußbodenheizung
-diese Obergrenze in EMS-ESP senken; HeatPilot schreibt sie nicht. Den Knopf
+diese Obergrenze in EMS-ESP senken; HeatPilot schreibt sie nur, solange es den Kessel führt (seit 0.80). Den Knopf
 gibt es auch in der Kessel-Zeile unter **Übersicht → Status** (Punkt rot) und in „Bereit für die Steuerung?“. Gibt es
 den Schalter in Home Assistant nicht, nennt die Abhilfe den Weg in EMS-ESP.
 
@@ -1870,7 +1923,13 @@ Unter **Einstellungen → Räume → Regelung und Gerätesensoren** kannst du f�
 **Ventilstellung** (`number`, 0–100 %) auswählen. Beim Shelly TRV über Zigbee2MQTT erkennt HeatPilot
 „Valve position“ anhand des zugehörigen Geräts in Home Assistant. Ist die Zuordnung mehrdeutig,
 wählst du die Entität selbst. Für ein bereits gespeichertes Gerät ohne Zuordnung kannst du den
-Vorschlag mit **Ventilsteuerung übernehmen** bestätigen. Der Schalter „Manual mode“ bleibt unverändert.
+Vorschlag mit **Ventilsteuerung übernehmen** bestätigen.
+
+**„Manual mode“ gehört zur Ventilsteuerung** (seit 0.80): Nur damit nimmt der Shelly TRV eine Ventilstellung an.
+Steht der Schalter auf „aus“, regelt das Thermostat nach seiner eigenen Temperatur und verstellt das Ventil wieder.
+HeatPilot prüft den Schalter deshalb bei jedem geführten Ventil und schaltet ihn ein, bevor es stellt. Ausschalten
+tut es ihn nie.
+
 Mehrere Ventile erhalten dasselbe Öffnungsziel. HeatPilot berechnet es einmal pro Raum aus
 Wunschtemperatur, maßgebender Raumtemperatur und Vorlauf.
 
@@ -1908,16 +1967,22 @@ In Home Assistant steht die Rechnung im Attribut `valve_calculation` des HeatPil
 - **Schreibregeln:** nur bei Änderung ab 5 Punkten (seit 0.74, vorher 3 – kleinere Schritte führte der Shelly oft
   nicht aus), ganz zu immer, höchstens ein Schreiben je 5 min – Sprünge ab 15 Punkten sofort
   (schont Motor und Batterie). Die Regeln gelten einzeln für jedes zugewiesene Ventil. HeatPilot schreibt
-  nur ganze Prozent von 0 bis 100 innerhalb der Grenzen der Entität. 60 s nach dem Schreiben liest HeatPilot
-  zurück (±5 Punkte gelten als angekommen; meldet das Ventil bis 15 min noch den Wert von vorher, kommt die Meldung
-  nur verzögert). Nach **3 Fehlschlägen in Folge pausiert das betreffende Ventil 1 h** (Gateway/Batterie prüfen).
+  nur ganze Prozent von 0 bis 100 innerhalb der Grenzen der Entität.
+  **Wiederholen, bis das Ventil den Wert zeigt** (seit 0.80): Zigbee2MQTT wiederholt einen verlorenen Befehl nicht.
+  HeatPilot liest deshalb nach 60 s zurück (±5 Punkte gelten als angekommen) und sendet sonst noch einmal – fünfmal im
+  Minutenabstand, danach alle 5 min. Zeigt das Ventil nach 15 min noch immer den alten Wert, kommt eine Meldung
+  (Batterie, Funk, Gateway prüfen); HeatPilot versucht es weiter. Eine Pause nach Fehlschlägen gibt es nicht mehr.
+  **Knopf oder neues Soll:** HeatPilot stellt sofort, nicht erst im nächsten Takt und ohne den Mindestabstand. Verlangst du von
+  Hand mehr als 1 K über der Raumtemperatur, gilt der Öffnungs-Deckel nicht – das Ventil geht gleich ganz auf.
+  **Vorlauf-Ziel geglättet** (seit 0.80): Die Vorsteuerung folgt einem Sprung des Vorlauf-Ziels über 1 h – vorher sprang
+  das Ventil mit jedem Wechsel des Kessel-Solls um bis zu 80 Punkte.
   Ohne Raumtemperatur stellt HeatPilot nach 30 min einmal den **sicheren Wert 40 %** und wartet.
 - **Verspätete Rückmeldung oder Handeingriff?** Unter **Heizen → Raum → Geräte** steht für jedes Ventil
   der zuletzt gesendete Stellwert mit Uhrzeit. Meldet das Ventil innerhalb von 15 min genau einen früheren
   Stellwert desselben Ventils zurück, kann der Befehl verzögert angekommen sein. HeatPilot regelt weiter.
   Eine manuelle Verstellung auf genau diesen Wert lässt sich in dieser Zeit nicht sicher unterscheiden.
-  Bei einer unerklärten Abweichung von mehr als 5 Prozentpunkten nach der Bestätigung und der
-  zweiminütigen Schonfrist pausiert nur dieses Ventil für 1 h. Die Meldung zum möglichen Handeingriff
+  Bei einer unerklärten Abweichung von mehr als 5 Prozentpunkten pausiert nur dieses Ventil für 1 h – seit 0.80 auch,
+  während noch ein Befehl unterwegs ist: Stellst du ein Ventil von Hand, überschreibt HeatPilot den Wert nicht mehr. Die Meldung zum möglichen Handeingriff
   endet mit der Pause. Eine fehlende Bestätigung allein löst keine Handpause aus.
 - **Automatischer hydraulischer Abgleich:** Bleibt ein Raum am Anschlag unter Soll (mindestens 30 min am Tag),
   während ein anderer sein Soll mit höchstens 60 % Öffnung hält (mindestens 1 h), senkt HeatPilot dem leichten Raum

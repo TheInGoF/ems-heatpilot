@@ -5,9 +5,9 @@ Für Räume mit Führung „ventilgeführt“ (``room_lead``, z. B. Shelly BLU T
 
 1. **Abweichung** von der bestätigten Stellung prüfen. Rückmeldungen zu kürzlich ersetzten Befehlen
    gelten als mögliche Verzögerung. Bei einer unerklärten Änderung wartet das Ventil ``HAND_HOLD_S``.
-2. **Prüfung** 60 s nach dem Schreiben: Zeigt die Entität den Wert (±``HAND_PCT``, seit 0.74 – vorher ±1 %, was ein
-   Shelly bei kleinen Schritten nie erfüllt)? Nach ``MAX_FAILS`` Fehlschlägen in Folge
-   pausiert dieses Ventil ``FAIL_HOLD_S`` (Meldung), dann geht es von selbst weiter.
+2. **Prüfung** 60 s nach dem Senden (``valve_command``, seit 0.80): Zeigt die Entität den Wert nicht, sendet HeatPilot ihn
+   wieder – so lange, bis das Ventil ihn zeigt. Nach 15 min kommt eine Meldung, eine Pause gibt es nicht mehr.
+   Steht „Manual mode“ des Shelly auf aus, schaltet HeatPilot ihn ein (sonst regelt das Thermostat selbst).
 3. **PID-Schritt** (``valve_pid.step``): Wunsch-Soll und Phase kommen aus der Regelschleife (``controlloop``), die
    Raumtemperatur aus dem Raum (Zusatzsensor bzw. Thermostat), der Vorlauf aus HeatPilots Vorlauf-Ziel (seit 0.77.2,
    sonst gemessen – ``_heat_flow``). Der Öffnungs-Deckel kommt vom
@@ -19,7 +19,10 @@ Für Räume mit Führung „ventilgeführt“ (``room_lead``, z. B. Shelly BLU T
 
 Die Soll-Schiene fasst solche Räume nicht an (``controlloop`` überspringt sie); gelernt wird der Raum weiter wie
 bisher – das gestellte Prozent kommt als Ventilwert in ``room_samples`` an (``engine_sample``). Ein PID pro Raum,
-Schreibzustand je Ventil (last, recent, echo, check, fails, Pausen) und der Abgleich (``bal``) im kv ``valve_pid.state``.
+Schreibzustand je Ventil (``valve_command``) und der Abgleich (``bal``) im kv ``valve_pid.state``.
+
+Während des Auffüllmodus (``fill_mode``, seit 0.80) stehen alle Ventile auf 100 %, der PID ruht. ``step_now`` stellt
+gleich nach einem Knopf, statt auf den nächsten 30-s-Takt zu warten.
 """
 
 from __future__ import annotations
@@ -27,67 +30,22 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import NamedTuple
 
-from . import balance_auto, guards, room_contacts, room_lead, room_learning, room_modes, valve_pid, valve_range
-from .dhw_rule import CHECK_MAX_S, CHECK_S, MAX_FAILS
+from . import (balance_auto, fill_mode, guards, room_contacts, room_lead, room_learning, room_modes, valve_pid,
+               valve_range)
+from . import valve_command as vc
 from .values import num
 
 log = logging.getLogger(__name__)
 
 KV = "valve_pid.state"
-HAND_PCT = 5        # fremde Hand: Ventil weicht ab so vielen Prozentpunkten vom zuletzt Geschriebenen ab …
-HAND_HOLD_S = 3600  # … dann wartet der Raum so lange
+HAND_HOLD_S = 3600  # fremde Hand am Ventil: so lange wartet HeatPilot
 HAND_GRACE_S = 120  # so lange nach dem eigenen Schreiben zählt eine Abweichung nicht als fremd
-ARRIVE_S = 900      # 0.73.4: so lange darf das Ventil noch den Wert von vorher melden (Shelly BLU über das Gateway)
-FAIL_HOLD_S = 3600  # nach ``MAX_FAILS`` Fehlschlägen in Folge: Raum so lange pausieren, dann von selbst weiter
+BOOST_FREE_K = 1.0  # 0.80: von Hand so weit über der Raumtemperatur eingestellt – der Öffnungs-Deckel gilt nicht
+FLOW_TAU_S = 3600   # 0.80: so träge folgt die Vorsteuerung einem neuen Vorlauf-Ziel
 RANGE_EVERY_S = 3600  # 0.70: Wirkungsgrenze der Ventile (``valve_range``) so oft neu lernen
 K_FAIL, K_HAND = "valve_pid_fail", "valve_pid_hand"
 ACT_SET, ACT_FAIL = "valve_set", "valve_check_failed"
-
-
-class _Valve(NamedTuple):
-    name: str
-    valve_pos: str
-
-
-def _valves(room, st):
-    """Einen PID pro Raum, aber Bestätigung, Pause und Handeingriff je Ventil.
-    Bei Einzelventilen bleibt das bisherige Speicherformat erhalten."""
-    targets = room_lead.valve_targets(room)
-    for eid in targets:
-        if len(targets) == 1:
-            yield _Valve(room.name, eid), st
-        else:
-            yield _Valve(f"{room.name} ({eid})", eid), st.setdefault("valves", {}).setdefault(eid, {})
-
-
-def _hold(st):
-    return max(int(st.get("hold_until") or 0), int(st.get("pause_until") or 0))
-
-
-def _record_write(st, value, before, now):
-    """Erst nach erfolgreichem HA-Aufruf merken. Auch überholte Befehle können später zurückkommen."""
-    previous = st.get("last")
-    recent = st.get("recent", [])
-    if previous:
-        recent = [*recent, {"ts": previous["ts"], "value": previous["value"]}]
-    # Pro Ventil nur eigene, andere Ziele behalten. Zeitfenster auch nach einem Neustart einhalten.
-    st["recent"] = [c for c in recent if c["value"] != value and 0 <= now - c["ts"] <= ARRIVE_S][-30:]
-    st["last"] = {"ts": int(now), "value": value, "before": before}
-    st["check"] = {"due": now + CHECK_S, "until": now + max(CHECK_MAX_S, ARRIVE_S),
-                   "value": value, "before": before}
-
-
-def _earlier(room, st, current, ts):
-    """Nur die gesendete ganze Prozentzahl zählt. Die ±5 der Bestätigung wären hier zu großzügig."""
-    if not any(0 <= ts - c["ts"] <= ARRIVE_S and c["value"] == current for c in st.get("recent", ())):
-        return False
-    echo = st.get("echo") or {}
-    if echo.get("value") != current or st["last"]["ts"] > echo["ts"]:
-        log.info("Ventil %s meldet früheres Ziel %.0f %% – keine Handpause", room.name, current)
-        st["echo"] = {"value": current, "ts": ts}
-    return True
 
 
 class ValvePidControl:
@@ -96,8 +54,9 @@ class ValvePidControl:
     def __init__(self, eng, control=None, notifier=None, carry: "ValvePidControl | None" = None) -> None:
         self.eng, self.control, self.notifier = eng, control, notifier
         self.store = eng.store
-        self.state: dict = carry.state if carry is not None else dict(self.store.get(KV) or {})
+        self.state: dict = carry.state if carry is not None else vc.migrate(dict(self.store.get(KV) or {}))
         self.pending: list[tuple] = []
+        self.manual: list[tuple] = []  # 0.80: (Ventil, Zustand, Schalter „Manual mode“) einzuschalten
         self.view: dict = {}
         self.stopped = False
         self._saved: str | None = None
@@ -118,12 +77,20 @@ class ValvePidControl:
         v = num((self.eng.states.get(room.valve_pos) or {}).get("state"))
         return v if v is not None and 0 <= v <= 100 else None
 
+    def _switch(self, valve) -> str | None:
+        """Schalter „Manual mode“ am selben Gerät (``valve_device.manual_switches``) – None, wenn es keinen gibt."""
+        return (getattr(self.eng, "valve_manual", None) or {}).get(valve.valve_pos)
+
+    def _manual_off(self, valve) -> bool:
+        """Regelt das Thermostat gerade selbst nach Temperatur („Manual mode“ aus)?"""
+        return (self.eng.states.get(self._switch(valve)) or {}).get("state") == "off"
+
     # -------------------------------------------------------------- Schritt
     def plan(self, now: float | None = None) -> None:
         """Im 30-s-Takt: je Raum Hand, Prüfung, PID, Entscheidung – schreibt nichts, merkt für ``apply`` vor."""
         now = time.time() if now is None else now
         ts, rooms = int(now), self.rooms()
-        self.pending = []
+        self.pending, self.manual = [], []
         self.calculations = {}
         self._clear_notes(ts)
         rst = self.state.setdefault("rooms", {})
@@ -136,11 +103,14 @@ class ValvePidControl:
         loop = self.eng.control_loop
         paused = loop is not None and loop.paused()
         managing = self.eng.cfg.is_managing()
-        flow, t_out = self._heat_flow(), self.eng.outdoor_now()
-        obs = []
+        flow, t_out = self._heat_flow(ts), self.eng.outdoor_now()
+        obs, filling = [], managing and fill_mode.active(self.eng, now)
         for room in rooms:
             st = rst.setdefault(room.climate, {})
-            self._step_room(room, st, ts, loop, paused, managing, flow, t_out, obs)
+            if filling:
+                self._fill(room, st, ts)
+            else:
+                self._step_room(room, st, ts, loop, paused, managing, flow, t_out, obs)
         bal = self.state.setdefault("bal", {})
         balance_auto.observe(bal, obs, ts)
         if ts - int(bal.get("range_ts") or 0) >= RANGE_EVERY_S:  # 0.70
@@ -159,17 +129,26 @@ class ValvePidControl:
         rooms = self.state.get("rooms") or {}
         active = set()
         for room in self.rooms():
-            for valve, saved in _valves(room, rooms.get(room.climate, {})):
-                if ts < saved.get("hold_until", 0):
+            for valve, saved in vc.valves(room, rooms.get(room.climate, {})):
+                if ts < vc.hold(saved):
                     active.add(K_HAND + ":" + valve.valve_pos)
-                if saved.get("pause_until"):
+                if (saved.get("check") or {}).get("failed"):
                     active.add(K_FAIL + ":" + valve.valve_pos)
         # Frühere Einzelventile teilten je Meldungsart einen Schlüssel ohne Entitäts-ID.
         active |= {key.partition(":")[0] for key in active}
         for key in keys.keys() - active:
             self.notifier.discard(key)
 
-    def _heat_flow(self) -> float | None:
+    def _calm(self, value: float, ts: int) -> float:
+        """0.80: Vorlauf-Ziel mit ``FLOW_TAU_S`` geglättet. Es springt mit der Abnahme-Regel von einem Takt zum nächsten
+        (23.12.2026: 37 ↔ 55 °C) – das Wasser nicht. Die Vorsteuerung stellte die Ventile sonst mit: 8 → 62 → 11 → 95 %."""
+        last = self.state.get("flow") or {}
+        dt = ts - last.get("ts", 0)
+        new = last["v"] + (value - last["v"]) * min(dt / FLOW_TAU_S, 1.0) if 0 <= dt <= FLOW_TAU_S else value
+        self.state["flow"] = {"ts": ts, "v": round(new, 2)}
+        return new
+
+    def _heat_flow(self, ts: int) -> float | None:
         """Vorlauf für die Vorsteuerung: HeatPilots Vorlauf-Ziel (Weg B, auch „Beobachten“) – mit diesem Vorlauf kommt
         die Wärme am Ventil an. Ohne Ziel der gemessene. Bis 0.77.1 immer der gemessene: Beim ruhenden Kessel (knapp
         über dem Raum) stand das Ventil weit offen, beim Heizen fast zu (I-023)."""
@@ -177,7 +156,7 @@ class ValvePidControl:
         t = (bc.view or {}).get("target") if bc is not None else None
         if t is not None and t.heating and t.flow:
             self.flow_source = "target"
-            return float(t.flow)
+            return float(t.flow) if t.idle else self._calm(float(t.flow), ts)
         measured = num(self.eng._boiler("flow_temp"))
         self.flow_source = "measured" if measured is not None else None
         return measured
@@ -185,7 +164,7 @@ class ValvePidControl:
     def _step_room(self, room, st: dict, ts: int, loop, paused: bool, managing: bool, flow, t_out,
                    obs: list) -> None:
         """Ein gemeinsames Öffnungsziel je Raum, danach getrennte Entscheidungen je Heizkörper."""
-        valves = [(v, saved, self.current(v)) for v, saved in _valves(room, st)]
+        valves = [(v, saved, self.current(v)) for v, saved in vc.valves(room, st)]
         info = (loop.rooms if loop is not None else {}).get(room.climate) or {}
         opened = room_contacts.paused(self.eng, room)
         sp = room_contacts.FROST_C if opened else info.get("desired")
@@ -196,13 +175,14 @@ class ValvePidControl:
         pid = {} if opened else st.get("pid", {})
         close = active and (stopping or (temp is not None and valve_pid.close_reason(pid, float(sp), temp) is not None))
         for valve, saved, current in valves:
-            if saved.get("echo") and ts - saved["echo"]["ts"] > ARRIVE_S:
+            if saved.get("echo") and ts - saved["echo"]["ts"] > vc.ARRIVE_S:
                 saved.pop("echo")
-            if not stopping and not saved.get("contact_close"):
+            auto = self._manual_off(valve)
+            if active and vc.manual_due(saved, "off" if auto else None, ts):
+                self.manual.append((valve, saved, self._switch(valve)))
+            if not stopping and not saved.get("contact_close") and not auto:
                 self._watch(valve, saved, current, ts)
-            # Ein überholtes Öffnungsziel darf das Schließen nicht 15 min blockieren.
-            if not (close and current is not None and (saved.get("check") or {}).get("value", 0) > 0):
-                self._verify(valve, saved, current, ts)
+            self._verify(valve, saved, current, ts)
         if not active:
             st.pop("want", None)
             st["why"] = "Pause" if paused else "Steuerung nicht auf „HeatPilot steuert“ bzw. noch kein Wunsch-Soll"
@@ -214,7 +194,10 @@ class ValvePidControl:
             if len(valves) > 1:
                 st["why"] = "keine Raumtemperatur"
             return
+        own = (info.get("own") or {}).get("mode")
         cap = balance_auto.cap(self.state.get("bal") or {}, room.climate)
+        if own == "boost" or (own and temp is not None and sp - temp > BOOST_FREE_K):
+            cap = 100.0  # 0.80: von Hand mehr Wärme verlangt – nicht erst nach 15 min am Deckel ganz öffnen
         trace = self.calculations[room.climate] = {}
         if stopping:
             trace.update(limit="contact", target=0, setpoint=sp, temperature=temp)
@@ -228,7 +211,7 @@ class ValvePidControl:
             if not opened:  # Frostschutz ohne I-Anteil des Komfortbetriebs
                 st["pid"] = pid
             options = {}
-            if (not opened and ok and not any(ts < _hold(saved) or current is None for _, saved, current in valves)
+            if (not opened and ok and not any(ts < vc.hold(saved) or current is None for _, saved, current in valves)
                     and not getattr(self.eng, "_dhw_now", False)):
                 lead, slow = room_learning.anticipation(self.eng, room, ts, temp, float(sp))
                 if lead or slow:
@@ -238,12 +221,39 @@ class ValvePidControl:
             trace.update(flow_source=self.flow_source, model=ok, frost=opened)
             if not opened:
                 obs.append((room.climate, temp, float(sp), target, cap))
-        own = (info.get("own") or {}).get("mode")
         prefix = "Lüftungspause · " if opened else (f"{room_modes.LABELS.get(own, own)} · " if own else "")
         st["want"], st["cap"] = int(round(target)), cap
         st["why"] = f"{prefix}{len(valves)} Ventile · Ziel {st['want']} %"
         for valve, saved, current in valves:
             self._plan_valve(valve, saved, current, ts, target, stopping, close, prefix, temp, sp, info)
+
+    def _fill(self, room, st: dict, ts: int) -> None:
+        """Auffüllmodus (0.80): jedes Ventil auf 100 % und bis zur Bestätigung wiederholen. Der PID ruht – der
+        I-Anteil sammelt nichts an, und das Lernen des Abgleichs bekommt diese Zeit nicht zu sehen."""
+        st.get("pid", {}).pop("ts", None)
+        st.update(want=100, cap=100.0, why="Auffüllmodus · Ziel 100 %")
+        for valve, saved in vc.valves(room, st):
+            current = self.current(valve)
+            for key in ("hold_until", "contact_close", "blind"):
+                saved.pop(key, None)
+            if vc.manual_due(saved, "off" if self._manual_off(valve) else None, ts):
+                self.manual.append((valve, saved, self._switch(valve)))
+            self._verify(valve, saved, current, ts)
+            chk = saved.get("check")
+            if current is None:
+                saved["why"] = "Ventilstellung nicht verfügbar"
+            elif chk and chk["value"] == 100 and ts < chk["due"]:
+                saved["why"] = "Auffüllmodus · " + self._waiting(chk)
+            elif chk or not vc.near(current, 100):
+                saved["why"] = f"Auffüllmodus · {current:.0f} → 100 %"
+                self.pending.append((valve, saved, 100, "Auffüllmodus"))
+            else:
+                saved["why"] = "Auffüllmodus · Ventil offen"
+
+    @staticmethod
+    def _waiting(chk: dict) -> str:
+        again = f" · {chk['tries']}. Versuch" if chk["tries"] > 1 else ""
+        return f"Warte auf Bestätigung für {chk['value']} %{again}"
 
     def _plan_valve(self, valve, saved, current, ts, target, stopping, close, prefix, temp, sp, info):
         saved.pop("blind", None)
@@ -252,104 +262,89 @@ class ValvePidControl:
             return
         last, chk = saved.get("last") or {}, saved.get("check")
         resume = saved.get("contact_close") and not stopping and round(target) > 0
-        d = valve_pid.decide(target, current, ts, None if resume else last.get("ts"), _hold(saved), last.get("value"))
-        if ts < _hold(saved):
-            saved["why"] = "Fehlerpause" if ts < saved.get("pause_until", 0) else d.why
+        soon = saved.pop("urgent", False) or resume
+        d = valve_pid.decide(target, current, ts, None if soon else last.get("ts"), vc.hold(saved), last.get("value"))
+        if ts < vc.hold(saved):
+            saved["why"] = d.why
             return
         if stopping:
             saved["contact_close"] = True
         elif not chk:
             saved.pop("contact_close", None)
-        if chk and not (close and chk["value"] > 0 or resume and chk["value"] == 0):
-            saved["why"] = prefix + f"Warte auf Bestätigung für {chk['value']} %"
+        # 0.80: Ein neues Ziel wartet nicht auf die Bestätigung des alten, und ein unbestätigtes geht wieder hinaus.
+        changed = chk and (abs(d.value - chk["value"]) >= valve_pid.JUMP_PCT or (close and chk["value"] > 0)
+                           or (resume and chk["value"] == 0))
+        if chk and not changed and ts < chk["due"]:
+            saved["why"] = prefix + self._waiting(chk)
         elif d.write or chk:
             reason = "Lüftungspause" if stopping else ("Soll erreicht, Ventil schließen" if close else d.why)
             saved["why"] = prefix + d.why if stopping else prefix + reason
             actual = f"{temp:g} °C" if temp is not None else "unbekannt"
             why = f"{reason} · Ist {actual} · Soll {sp:g} °C ({info.get('phase') or '–'})"
+            if chk and not changed:
+                why += f" · {chk['tries'] + 1}. Versuch, Ventil zeigt {current:g} %"
             if (saved.get("echo") or {}).get("ts") == ts:
                 why += f" · Rückmeldung {current:g} % passt zu früherem Befehl"
             self.pending.append((valve, saved, d.value, why))
         else:
             saved["why"] = prefix + d.why
 
-    def _watch(self, room, st: dict, current: float | None, ts: int) -> None:
-        """Fremde Hand: Ventil weicht vom zuletzt Geschriebenen ab, ohne dass HeatPilot gerade geschrieben hat."""
-        last = st.get("last")
-        if last is None or current is None or st.get("check") or ts < _hold(st):
+    def _watch(self, valve, st: dict, current: float | None, ts: int) -> None:
+        """Fremde Hand: Das Ventil verlässt den bestätigten Stellwert – oder zeigt, solange ein Befehl offen ist, weder
+        die alte Stellung noch einen eigenen Befehl (0.80; bis dahin überschrieb HeatPilot am 23.12. die von Hand
+        gestellten 100 % mit seinem noch offenen Wert)."""
+        last, chk = st.get("last"), st.get("check")
+        if last is None or current is None or ts < vc.hold(st) or vc.near(current, last["value"]):
             return
-        # Auch vor dem Update gespeicherte Fehlerpausen kennen, damals noch ohne Kennzeichen am Befehl.
-        failed = last.get("failed") or st.get("pause_until", -1) >= last["ts"]
-        if abs(current - last["value"]) <= HAND_PCT:
-            if failed:
-                self._confirmed(room, st, last["value"], ts)
+        if chk and (chk.get("before") is None or vc.near(current, chk["before"])):
+            return  # noch die alte Stellung: Befehl unterwegs oder verloren – ``_verify``/``_plan_valve``
+        if vc.earlier(valve, st, current, ts) or (not chk and ts - last["ts"] <= HAND_GRACE_S):
             return
-        if failed or _earlier(room, st, current, ts):
-            return  # Ein nicht übernommener Stellwert ist kein Beleg für einen Handeingriff.
-        fresh = ts - last["ts"] <= HAND_GRACE_S
-        before = last.get("before")  # 0.73.4: meldet es noch den Wert von vorher, ist es nicht angekommen – keine Hand
-        arriving = before is not None and abs(current - before) <= HAND_PCT and ts - last["ts"] <= ARRIVE_S
-        if not fresh and not arriving:
-            st["hold_until"] = ts + HAND_HOLD_S
-            st.pop("last", None)  # der fremde Wert ist jetzt der Stand – kein zweites Mal melden
-            st.pop("recent", None)
-            log.info("Ventil %s meldet unerwartet %.0f %% – HeatPilot wartet %d min", room.name, current,
-                     HAND_HOLD_S // 60)
-            if self.notifier is not None:
-                self.notifier.problem(K_HAND + ":" + room.valve_pos,
-                                      f"{room.name}: Ventil meldet {current:.0f} % statt {last['value']} %. "
-                                      f"Möglicher Handeingriff. HeatPilot wartet {HAND_HOLD_S // 60} min.", ts)
-
-    def _confirmed(self, room, st, value, ts):
-        """Auch nach einer Fehlerpause kann die Bestätigung ohne erneutes Schreiben eintreffen."""
-        st["fails"] = 0
-        st.pop("pause_until", None)
-        if st.get("last"):
-            st["last"].pop("failed", None)
+        st["hold_until"] = ts + HAND_HOLD_S
+        for key in ("last", "recent", "check"):  # der fremde Wert ist jetzt der Stand – kein zweites Mal melden
+            st.pop(key, None)
+        log.info("Ventil %s meldet unerwartet %.0f %% – HeatPilot wartet %d min", valve.name, current, HAND_HOLD_S // 60)
         if self.notifier is not None:
-            self.notifier.solved(K_FAIL + ":" + room.valve_pos,
-                                 f"{room.name}: Ventil wieder in Ordnung – {value} % übernommen", ts)
+            self.notifier.problem(K_HAND + ":" + valve.valve_pos,
+                                  f"{valve.name}: Ventil meldet {current:.0f} % statt {last['value']} %. "
+                                  f"Möglicher Handeingriff. HeatPilot wartet {HAND_HOLD_S // 60} min.", ts)
 
-    def _verify(self, room, st: dict, current: float | None, ts: int) -> None:
-        """Prüfung 60 s nach dem Schreiben: Zeigt die Entität den Wert (±``HAND_PCT``)? Fehlschläge zählen je Ventil."""
+    def _verify(self, valve, st: dict, current: float | None, ts: int) -> None:
+        """Zeigt die Entität den Stellwert? Dann ist die Prüfung vorbei; sonst sendet ``_plan_valve`` ihn ab ``due``
+        wieder. Nach ``valve_command.FAIL_S`` ohne Bestätigung einmal Protokoll und Meldung."""
         chk = st.get("check")
-        if not chk or ts < chk["due"]:
+        if not chk:
             return
-        if current is None and ts < chk["until"]:
-            return
-        before = chk.get("before")
-        ok = current is not None and abs(current - chk["value"]) <= HAND_PCT
-        if not ok and current is not None and ts < chk["until"]:
-            if before is not None and abs(current - before) <= HAND_PCT:
-                return  # 0.73.4: noch der Wert von vorher
-            if _earlier(room, st, current, ts):
-                # Die alte Rückmeldung bestätigt das neue Ziel nicht. Beim Schließen einmal nachstellen.
-                if chk["value"] == 0:
-                    st.pop("check")
-                return
-        st.pop("check")
-        if ok:
-            self._confirmed(room, st, chk["value"], ts)
-            return
-        if st.get("last"):
-            st["last"]["failed"] = True
-        st["fails"] = int(st.get("fails", 0)) + 1
-        shown = "unbekannt" if current is None else f"{current:.0f} %"
-        msg = f"{room.name}: Ventil {chk['value']} % nicht übernommen (zeigt {shown})"
-        self.store.add_control_log(ts, room.valve_pos, ACT_FAIL, chk["value"],
-                                   f"{msg} – Fehlschlag {st['fails']} von {MAX_FAILS}")
-        log.warning("Ventil %s – Fehlschlag %d von %d", msg, st["fails"], MAX_FAILS)
-        if st["fails"] >= MAX_FAILS:
-            st["pause_until"], st["fails"] = ts + FAIL_HOLD_S, 0
+        if vc.near(current, chk["value"]):
+            if ts < chk["due"] and not chk.get("failed") and chk["tries"] == 1:
+                return  # wie bisher frühestens 60 s nach dem Senden bestätigt
+            st.pop("check")
             if self.notifier is not None:
-                self.notifier.problem(K_FAIL + ":" + room.valve_pos, f"{msg} – {MAX_FAILS}. Fehlschlag in Folge, das Ventil pausiert "
-                                              f"{FAIL_HOLD_S // 60} min (Gateway/Batterie prüfen)", ts)
+                self.notifier.solved(K_FAIL + ":" + valve.valve_pos,
+                                     f"{valve.name}: Ventil wieder in Ordnung – {chk['value']} % übernommen", ts)
+            return
+        if current is not None:
+            vc.earlier(valve, st, current, ts)
+        if chk.get("failed") or ts - chk["since"] < vc.FAIL_S:
+            return
+        chk["failed"] = True
+        shown = "unbekannt" if current is None else f"{current:.0f} %"
+        msg = (f"{valve.name}: Ventil {chk['value']} % nicht übernommen (zeigt {shown}) – {chk['tries']} Versuche in "
+               f"{(ts - chk['since']) // 60} min")
+        self.store.add_control_log(ts, valve.valve_pos, ACT_FAIL, chk["value"], msg)
+        log.warning("Ventil %s", msg)
+        if self._manual_off(valve):
+            msg += ", „Manual mode“ am Thermostat ist aus"
+        if self.notifier is not None:
+            self.notifier.problem(K_FAIL + ":" + valve.valve_pos, f"{msg}. HeatPilot sendet weiter alle "
+                                  f"{vc.SLOW_S // 60} min. Batterie und Zigbee-Empfang prüfen.", ts)
 
     def _blind(self, room, st: dict, ts: int, current: float | None) -> None:
         """Keine Raumtemperatur: nach ``valve_pid.BLIND_S`` einmal den sicheren Wert stellen und warten."""
         since = st.setdefault("blind", ts)
         st["why"] = "keine Raumtemperatur – ohne Messwert stellt HeatPilot nicht"
-        if ts - since < valve_pid.BLIND_S or st.get("check") or ts < _hold(st) or current is None:
+        chk = st.get("check")
+        if ts - since < valve_pid.BLIND_S or ts < vc.hold(st) or current is None or (chk and ts < chk["due"]):
             return
         if abs(current - valve_pid.FALLBACK_PCT) <= 1.0:
             return
@@ -357,13 +352,25 @@ class ValvePidControl:
         self.pending.append((room, st, valve_pid.FALLBACK_PCT, st["why"]))
 
     # -------------------------------------------------------------- Schreiben
+    async def step_now(self, now: float | None = None) -> int:
+        """Gleich nach einem Knopf (0.80): rechnen und schreiben statt auf den nächsten 30-s-Takt zu warten."""
+        self.plan(now)
+        return await self.apply(now)
+
     async def apply(self, now: float | None = None) -> int:
         """Vorgemerktes schreiben – nur über ``Control.set_valve``, Zahl der Schreibvorgänge."""
         pending, self.pending = self.pending, []
-        if not pending or self.stopped or self.control is None:
+        manual, self.manual = self.manual, []
+        if not (pending or manual) or self.stopped or self.control is None:
             return 0
         now = time.time() if now is None else now
         n = 0
+        for valve, st, switch in manual:  # zuerst – sonst verstellt das Thermostat den neuen Wert gleich wieder
+            vc.manual_sent(st, now)
+            try:
+                await self.control.set_manual(switch, f"{valve.name}: Ventilsteuerung „Manual mode“ einschalten")
+            except Exception as err:  # noqa: BLE001 – nächster Versuch nach dem Abstand
+                log.warning("Ventil %s: „Manual mode“ nicht eingeschaltet (%s)", valve.name, err)
         for room, st, value, why in pending:
             if self.stopped:
                 return n
@@ -374,14 +381,13 @@ class ValvePidControl:
                 st["why"] = f"abgewiesen: {err}"
                 log.info("Ventil %s: %s", room.name, err)
                 continue
-            except Exception as err:  # noqa: BLE001 – zählt wie „nicht übernommen“, nächster Versuch im Takt
-                st["fails"] = int(st.get("fails", 0)) + 1
+            except Exception as err:  # noqa: BLE001 – nächster Versuch im Takt
                 st["why"] = f"nicht geschrieben ({err})"
                 log.warning("Ventil %s: nicht geschrieben (%s)", room.name, err)
                 continue
             if value > 0:
                 st.pop("contact_close", None)
-            _record_write(st, int(value), before, now)
+            vc.sent(st, int(value), before, now)
             st.pop("hold_until", None)
             n += 1
         self._save()
@@ -397,9 +403,12 @@ class ValvePidControl:
             room = active.get(climate)
             valves = {v.valve_pos: {"current": self.current(v), "why": saved.get("why"),
                                      "pending": (saved.get("check") or {}).get("value"),
+                                     "tries": (saved.get("check") or {}).get("tries"),
+                                     "failed": bool((saved.get("check") or {}).get("failed")),
+                                     "manual_off": self._manual_off(v),
                                      "echo": saved.get("echo"), "last": saved.get("last"),
-                                     "hold": _hold(saved) > (self.view.get("ts") or 0)}
-                      for v, saved in _valves(room, st)} if room else {}
+                                     "hold": vc.hold(saved) > (self.view.get("ts") or 0)}
+                      for v, saved in vc.valves(room, st)} if room else {}
             values = [v["current"] for v in valves.values() if v["current"] is not None]
             out[climate] = {"want": st.get("want"), "why": st.get("why"), "cap": st.get("cap"),
                             "calculation": self.calculations.get(climate),

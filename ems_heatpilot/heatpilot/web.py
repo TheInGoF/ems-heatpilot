@@ -54,7 +54,7 @@ from . import boiler_entity, boiler_rule, boiler_status, dhw_control, dhw_entity
 from . import room_contacts, room_lead, room_modes
 from . import boiler_period, boiler_power, disinfect_entity, live_log, report, room_identity, savings_compare
 from . import habits, sensor_gone, web_adopt, web_restore, web_weather
-from . import card_bridge, diag_short, diag_zip, heat_actions, heat_stop, web_switch
+from . import card_bridge, diag_short, diag_zip, fill_mode, heat_actions, heat_stop, pressure_report, web_switch
 from .emsesp import EmsEsp
 from .values import num
 
@@ -106,6 +106,9 @@ def make_app(app) -> web.Application:
         # nach einem Update nicht die alte Seite aus dem Zwischenspeicher zeigen (0.43.1): immer nachfragen,
         # unverändert antwortet der Server mit 304
         return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+    async def wartung(_req):  # 0.80: Übersicht → Wartung
+        return web.FileResponse(STATIC / "wartung.js", headers={"Cache-Control": "no-cache"})
 
     async def icon(_req):
         return web.FileResponse(STATIC / "icon.svg", headers={"Cache-Control": "max-age=86400"})
@@ -555,6 +558,7 @@ def make_app(app) -> web.Application:
 
     web_app.router.add_get("/", index)
     web_app.router.add_get("/icon.svg", icon)
+    web_app.router.add_get("/wartung.js", wartung)
     web_app.router.add_get("/api/summary", summary)
     web_app.router.add_get("/api/history", history)
     web_app.router.add_get("/api/settings", get_settings)
@@ -586,6 +590,7 @@ def make_app(app) -> web.Application:
     # 0.44: Thermostatwechsel und „Ventil neu lernen“ (web_switch)
     for method, path, handler in sum((m.routes(app, json_response) for m in  # 0.55.2: + web_weather (Wetter 24 h)
                                       (web_adopt, web_restore, web_switch, live_log, web_weather, card_bridge,
-                                       report, savings_compare, habits, heat_stop, diag_short, diag_zip)), []):  # 0.59.2: Fehlerbericht, 0.64: Ersparnis
+                                       report, savings_compare, habits, heat_stop, diag_short, diag_zip,
+                                       fill_mode, pressure_report)), []):  # 0.59.2: Fehlerbericht, 0.64: Ersparnis
         web_app.router.add_route(method, path, handler)
     return web_app

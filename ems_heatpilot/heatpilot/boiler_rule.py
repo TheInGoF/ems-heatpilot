@@ -64,6 +64,7 @@ FIELDS: dict[str, tuple] = {
     "regulator_removed": ("bool",),  # 0.46.9: „Regler ist abgebaut“ – vom Nutzer bestätigt, Prüfung entfällt
     "boiler_period": ("bool",),      # 0.48: „Antipendelzeit anpassen“ (boiler_period, period_control), Standard aus
     "period_set_entity": ("entity", "number"),  # 0.48: Entität der Antipendelzeit, leer = erkannt
+    "boiler_hyst_max": ("int", 0, 20),  # 0.80: Ausschaltdifferenz höchstens so viel K, 0 = nicht anfassen (boiler_limits)
 }
 SWITCH_ENTITY = re.compile(r"^switch\.[a-z0-9_]+$")
 NUMBER_ENTITY = re.compile(r"^number\.[a-z0-9_]+$")
@@ -85,6 +86,8 @@ def clean_config(cfg) -> None:
                          ("period_set_entity", NUMBER_ENTITY)):
         if not getattr(cfg, key, None) or not pattern.match(str(getattr(cfg, key))):
             setattr(cfg, key, None)
+    hyst = getattr(cfg, "boiler_hyst_max", 0)
+    cfg.boiler_hyst_max = hyst if type(hyst) is int and 0 <= hyst <= 20 else 0
     cfg.boiler_period = getattr(cfg, "boiler_period", False) is True  # nur ein echtes „an“ (0.48), sonst aus
     if getattr(cfg, "boiler_idle", None) not in IDLE_MODES:  # alte Einstellungen ohne die Wahl: Standard
         cfg.boiler_idle = IDLE_MODES[0]

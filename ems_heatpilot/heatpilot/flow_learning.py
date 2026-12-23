@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
-from . import boiler_rule, room_contacts, room_measurements
+from . import boiler_rule, fill_mode, room_contacts, room_measurements
 
 HOUR = 3600
 DAY = HOUR * 24
@@ -147,7 +147,8 @@ def adjust(bc, target, ts):
     """Nur im echten Haltebetrieb, vor den unveränderten Schreibprüfungen."""
     eng = bc.eng
     state = getattr(eng, "learning", {}).get("curve", {})
-    if not state.get("bands") or target.t_out is None or bc.paused() or target.charging:
+    if (not state.get("bands") or target.t_out is None or bc.paused() or target.charging
+            or fill_mode.active(eng, ts)):
         return target
     cell = state["bands"].get(band(target.t_out), {})
     trim = cell.get("trim", 0)

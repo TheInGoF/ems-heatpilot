@@ -320,6 +320,7 @@ class Config:
     boiler_idle: str = "pumpe"  # 0.46.5: kein Wärmebedarf – Pumpe läuft weiter (Vorlauf-Soll 20 °C) | aus
     boiler_period: bool = False  # 0.48: Antipendelzeit anpassen (nur bei „heatpilot“ geschrieben)
     period_set_entity: str | None = None  # 0.48: Entität der Antipendelzeit (number), leer = erkannt
+    boiler_hyst_max: int = 0  # 0.80: Ausschaltdifferenz des Kessels begrenzen (K), 0 = nicht anfassen
     design_outdoor_temp: float = -12.0
     # fürs Zertifikat; 0 = unbekannt bzw. aus EMS-ESP (nompower, burnminpower)
     living_area_m2: float = 0.0

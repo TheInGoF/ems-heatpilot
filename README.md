@@ -181,6 +181,10 @@ Du siehst die Öffnungen je Heizkörper, die gemessene Nachwärme und wie genau 
 30, 60 und 120 Minuten waren. Unter **Übersicht → Kessel → Vorlauf** zeigt HeatPilot, ob beim
 Halten eine niedrigere Vorlauftemperatur genügt.
 
+**Wartung ab 0.80:** Unter **Übersicht → Wartung** öffnet der Auffüllmodus für 30 Minuten alle Ventile und lässt die
+Heizungspumpe laufen. Darunter stehen der Druckverlauf mit allen Nachfüllungen (auch als PDF für den Heizungsbauer) und
+die Grenzen für Vorlauf und Ausschaltdifferenz.
+
 Ab 0.78.6 warnt HeatPilot nach sechs Stunden ohne neuen Messwert. Fallen alle gewählten
 Temperaturfühler aus, nutzt es andere Fühler oder Thermostate desselben Raums. Unter
 **Heizen → Raum** siehst du, welcher Ersatzfühler aktiv ist. Sobald der gewählte Fühler

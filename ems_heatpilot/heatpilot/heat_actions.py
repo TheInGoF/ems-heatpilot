@@ -46,6 +46,8 @@ async def _write_now(app) -> None:
     try:
         now()
         await app.eng.control_loop.apply()
+        if getattr(app.eng, "valve_pid", None) is not None:
+            await app.eng.valve_pid.step_now()  # 0.80: Ventile gleich mit, nicht erst im nächsten 30-s-Takt
     except Exception:  # noqa: BLE001 – der nächste Takt schreibt es
         log.exception("Soll nach dem Knopf nicht sofort geschrieben")
 

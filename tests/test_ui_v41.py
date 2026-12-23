@@ -134,7 +134,8 @@ def test_card_status_lines_log_ready_and_save_are_wired():
     rs = between(js, "function renderSettings()", "function addVac()")
     # 0.43: Unterseite „Kessel“ – erst Kesseldaten, dann der Schalter mit seinen zwei Entitäten (E3)
     assert re.findall(r'card\("([^"]+)"', rs).index("Kessel steuern") == re.findall(r'card\("([^"]+)"', rs).index("Kesseldaten") + 1
-    assert 'card("Kessel steuern", boilerSectionHtml(s, BOILC) + emInline("kessel_hp")), true) +' in rs  # 0.58: oben auf „Kessel“
+    steuern = between(rs, 'card("Kessel steuern", boilerSectionHtml(s, BOILC) + emInline("kessel_hp")) +', 'part("haus"')
+    assert 'card("Heizwasser begrenzen", ' in steuern and "`), true) +" in steuern  # 0.80; 0.58: oben auf „Kessel“
     assert "boilerModeHint(); boilerScroll();" in rs
     assert "BOILC = j.boiler_control || null;" in between(js, "async function loadSettings()", "let OV_STALE")
     # Statuszeile unter der des Warmwassers – seit 0.43 nur in Übersicht → Status; heatPost behält den Kessel-Status

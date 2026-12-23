@@ -116,7 +116,7 @@ def _plant(eng) -> list[dict]:
                              " – bei Wassermangel sperrt der Kessel.",
                     "fix": "Heizungswasser nachfüllen (kalte Anlage, Pumpe aus: etwa 1,5 bar); sinkt der Druck immer "
                            "wieder, Heizungsbauer: Ausdehnungsgefäß, Sicherheitsventil, Entlüfter prüfen.",
-                    "action": None, "since": local(hs["low_event"]).isoformat()})
+                    "action": "fill", "since": local(hs["low_event"]).isoformat()})
     return out
 
 

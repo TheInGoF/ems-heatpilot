@@ -35,7 +35,7 @@ SECTION_END = "// " + "-" * 64 + " Warmwasser über HeatPilot (Weg W, 0.38)"
 NAMES = ("fmt", "esc", "clock", "timeOf", "degC", "READY", "readyDot", "ICON", "DROP", "FLAME", "field", "shortName",
          "WEEKDAYS", "DAY_NAMES", "CHARGE_FROM", "DIS_BOILER", "DIS_NOT_YET", "disinfectHtml", "disinfectState",
          "disinfectSuggestHtml", "DIS_RESULT_CSS", "disWhen", "disDot", "disLast", "disNow", "disinfectTriggerHtml",
-         "minPowerHint", "applyMinPower", "DHW_LABEL", "dhwReadyHtml", "ACTION_NAME", "DHW_ACTION", "BOILER_LABEL",
+         "minPowerHint", "applyMinPower", "DHW_LABEL", "dhwReadyHtml", "ACTION_NAME", "roomLogValue", "DHW_ACTION", "BOILER_LABEL",
          "BOILER_ACTION", "boilerLogValue", "heatLogRows", "renderHeatLog")
 STUBS = """
 const ELS = {};

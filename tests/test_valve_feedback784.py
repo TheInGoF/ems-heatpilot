@@ -8,7 +8,8 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from heatpilot import card_bridge, main, notify, valve_pid
 from heatpilot.boiler_flow import Target
-from heatpilot.valve_pid_control import ARRIVE_S, HAND_HOLD_S, K_FAIL, K_HAND, ValvePidControl
+from heatpilot.valve_command import ARRIVE_S, CHECK_S, FAIL_S, SLOW_S
+from heatpilot.valve_pid_control import HAND_HOLD_S, K_FAIL, K_HAND, ValvePidControl
 from heatpilot.web import make_app
 from test_control34 import slow_room
 from test_fixed_rooms78 import OLD, get
@@ -56,7 +57,7 @@ def test_delayed_open_after_confirmed_close_is_corrected_not_held(tmp_path, rest
     assert valve["echo"] == {"value": 50, "ts": T0 + 180}
     assert not vp.notifier.open_keys() and not vp.notifier.queue
     assert step(vp, 210) == 0
-    assert step(vp, 240) == 0  # keine Wiederholung bei unverändertem Wert
+    assert step(vp, 240) == 1  # 0.80: noch nicht zu – nach 60 s wiederholt
     eng.states[ENT]["state"] = "0"
     assert step(vp, 270) == 0
     assert not vp.state["rooms"][KEY].get("check")
@@ -71,24 +72,27 @@ def test_echo_during_confirmation_neither_counts_as_failure_nor_prevents_close(t
     assert step(vp, 60) == 0
     assert step(vp, 90) == 1
     assert writes(ha)[-1] == (ENT, 0)
-    assert not vp.state["rooms"][KEY].get("fails")
-    assert step(vp, 150) == 0
+    assert step(vp, 150) == 1  # 0.80: weiter wiederholen, bis das Ventil zu ist
+    eng.states[ENT]["state"] = "0"
+    assert step(vp, 180) == 0 and not vp.state["rooms"][KEY].get("check")
     assert not vp.notifier.open_keys()
 
 
-def test_never_confirmed_write_pauses_as_failure_only(tmp_path):
+def test_never_confirmed_write_is_repeated_without_pause_and_reported_once(tmp_path):
     eng, ha, vp = kitchen(tmp_path)
     eng.states[ENT]["state"] = "50"
     eng.states[KEY]["attributes"]["current_temperature"] = 21.3
-    for t in range(0, 3 * ARRIVE_S + 301, 30):
-        step(vp, t)
+    sent = [t for t in range(0, 3601, 30) if step(vp, t)]
+    assert sent[:5] == [n * CHECK_S for n in range(5)]  # erst im Minutentakt …
+    assert {b - a for a, b in zip(sent[4:], sent[5:])} == {SLOW_S}  # … dann alle 5 min, ohne Ende
+    assert set(writes(ha)) == {(ENT, 0)}
     st = vp.state["rooms"][KEY]
-    assert writes(ha) == [(ENT, 0)] * 3 and st["pause_until"] > T0 + t
     assert "hold_until" not in st and not vp.notifier.open_keys(K_HAND)
     assert len(vp.notifier.open_keys(K_FAIL)) == 1
-    assert step(vp, st["pause_until"] - T0) == 1
+    fails = eng.store.query("SELECT ts FROM control_log WHERE action = 'valve_check_failed'")
+    assert [r["ts"] for r in fails] == [T0 + FAIL_S]
     eng.states[ENT]["state"] = "0"
-    assert step(vp, 3 * ARRIVE_S + 3660) == 0
+    assert step(vp, 3630) == 0
     assert not vp.notifier.open_keys()
 
 
@@ -207,7 +211,7 @@ def test_confirmation_in_another_room_does_not_clear_failure(tmp_path):
     eng, ha, vp = kitchen(tmp_path)
     eng.states[ENT]["state"] = "50"
     eng.states[KEY]["attributes"]["current_temperature"] = 21.3
-    for t in range(0, 3 * ARRIVE_S + 1, 30):
+    for t in range(0, FAIL_S + 31, 30):
         step(vp, t)
     other, pos = "climate.flur", "number.flur"
     eng.found.rooms.append(replace(eng.found.rooms[0], climate=other, valve_pos=pos, name="Flur"))
@@ -218,7 +222,7 @@ def test_confirmation_in_another_room_does_not_clear_failure(tmp_path):
     assert step(vp, t + 30) == 1
     assert writes(ha)[-1] == (pos, 0)
     eng.states[pos]["state"] = "0"
-    assert step(vp, t + 90) == 0
+    step(vp, t + 90)
     assert list(vp.notifier.open_keys(K_FAIL)) == [K_FAIL + ":" + ENT]
     eng.found.rooms.pop(0)
     assert step(vp, t + 120) == 0
@@ -260,21 +264,15 @@ out({normal:valveCalculation(c), contact:valveCalculation({limit:'contact',targe
     assert "kein nutzbares Raummodell" in result["blind"] and "Vorlauf unbekannt" in result["blind"]
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_late_confirmation_after_failed_attempts_clears_error_without_new_write(tmp_path, legacy):
+def test_late_confirmation_clears_error_without_new_write(tmp_path):
     eng, ha, vp = kitchen(tmp_path)
     eng.states[ENT]["state"] = "50"
     eng.states[KEY]["attributes"]["current_temperature"] = 21.3
-    for t in range(0, 3 * ARRIVE_S + 1, 30):
+    for t in range(0, FAIL_S + 31, 30):
         step(vp, t)
-    st = vp.state["rooms"][KEY]
-    if legacy:
-        st["last"].pop("failed")
-        vp.notifier.state[K_FAIL] = vp.notifier.state.pop(K_FAIL + ":" + ENT)
-    assert vp.notifier.open_keys(K_FAIL)
+    vp.notifier.state[K_FAIL] = vp.notifier.state.pop(K_FAIL + ":" + ENT)  # Schlüssel aus 0.78: ohne Entität
+    n = len(writes(ha))
     eng.states[ENT]["state"] = "0"
-    end = st["pause_until"] - T0
-    assert step(vp, end) == 0
-    assert step(vp, end + 30) == 0
-    assert not vp.notifier.open_keys() and not st.get("pause_until")
-    assert len(writes(ha)) == 3
+    assert step(vp, t + 30) == 0
+    assert step(vp, t + 60) == 0
+    assert not vp.notifier.open_keys() and len(writes(ha)) == n

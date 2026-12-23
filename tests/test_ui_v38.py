@@ -45,7 +45,7 @@ const document = { querySelector: () => null,
 NAMES = ("fmt", "esc", "clock", "isoOff", "hhmm", "isoClock", "HP_OFF", "hpOff", "hpDate", "hpClock", "hpDay", "hpDayKey", "hpHours", "hpTicks", "timeOf", "degC", "READY", "readyDot", "ICON", "DROP", "field", "shortName",
          "DHW_LABEL", "DHW_NOTES", "DHW_PAUSE", "dhwStatus", "dhwDecision", "dhwWarnings", "dhwDot", "dhwLine", "renderDhwLine", "dhwEntityHint",
          "dhwBoxHtml", "dhwModeText", "dhwSectionHtml", "dhwConfirm", "dhwReadyHtml", "NOTIFY_KIND", "notifyHtml",
-         "notifyState", "notifySync", "ACTION_NAME", "DHW_ACTION", "heatLogRows", "renderHeatLog",
+         "notifyState", "notifySync", "ACTION_NAME", "roomLogValue", "DHW_ACTION", "heatLogRows", "renderHeatLog",
          "PV_NOTE", "PV_WHAT", "PV_C", "PHASE", "WEEKDAYS", "tsOf", "tclock", "wday", "tipKey", "pvWrite", "pvRooms",
          "pvNote", "pvSummary", "pvTip", "pvTable", "warnSpans", "hintSpans")
 SECTION = "// ---------------------------------------------------------------- Warmwasser über HeatPilot (Weg W, 0.38)"

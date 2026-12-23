@@ -35,6 +35,8 @@ Ventilgeführte Räume, deren Ventil der PID stellt (``_wish``), messen seit 0.7
 dem des Thermostats und fordern nur unter ihm Wärme an (``_readings``, ``_open``) – ein Spalt Ventil über dem Soll
 hält den Kessel nicht an.
 
+Im Auffüllmodus (``fill_mode``, 0.80) entfallen 1.–4.: Heizbetrieb an, Vorlauf-Soll auf der Untergrenze.
+
 Läuft eine Warmwasser-Ladung oder Sonderladung (``charging``), fasst HeatPilot das Vorlauf-Soll nicht an – der Kessel
 lädt den Speicher über das 3-Wege-Ventil. Schreibt nichts.
 """
@@ -45,7 +47,7 @@ import math
 from dataclasses import dataclass, field
 
 from . import boiler_rule as br
-from . import balance_auto, boiler_power, boiler_stall, floor_limit, guards, preview, room_contacts, room_lead, valve_dry
+from . import balance_auto, boiler_power, boiler_stall, fill_mode, floor_limit, guards, preview, room_contacts, room_lead, valve_dry
 from .dhw_control import special_running
 
 NEW_ROOM_FLOW = 45        # 0.74: Raum ohne Raummodell wartet mit weit offenem Ventil – mindestens so viel Vorlauf
@@ -182,6 +184,25 @@ def _stall_rooms(eng, readings: dict, floors) -> list[tuple]:
             if r.climate in readings and r.climate not in skip]
 
 
+def _without_demand(eng, now_ts: int, row: dict, lo: int, hi: int, bounds, common: dict) -> Target | None:
+    """Ziele, die nicht aus dem Bedarf der Räume kommen: Auffüllmodus, nicht rechenbar, kein Bedarf, Grenze zu tief."""
+    if lo <= hi and fill_mode.active(eng, now_ts):  # 0.80: Pumpe an mit niedrigem Vorlauf
+        return Target(True, lo, f"{fill_mode.NAME}: Pumpe läuft, Vorlauf-Soll {lo} °C", base=lo, **common)
+    if row["heating"] is None:
+        return _off(None, row["why"], **common)
+    if row["heating"] is False:
+        pump = br.idle_flow(eng.cfg, bounds) if row.get("idle") else None
+        if pump is not None:  # 0.46.5: kein Bedarf – Heizbetrieb bleibt an, nur die Pumpe läuft
+            return Target(True, pump, row["why"], base=pump, idle=True, **common)
+        return _off(False, row["why"].replace(br.IDLE_TEXT, "Heizbetrieb aus"), **common)
+    if lo > hi:
+        cap = common["cap"]
+        what = f"Fußboden-Grenze {br._c(cap)} °C" if cap is not None and cap < br.FLOW_MIN else "Obergrenze"
+        return _off(False, f"{row['why']} – {what} liegt unter {lo} °C: HeatPilot schreibt keinen Vorlauf "
+                           "darunter, Heizbetrieb aus", limited=True, cap_off=True, **common)
+    return None
+
+
 def compute(eng, now_ts: int, boost: dict | None = None, bounds: tuple | None = None,
             stall: dict | None = None) -> tuple[Target, dict]:
     """Ziel jetzt (siehe Modulbeschreibung) und der neue Stand des Takt-Boosts; der neue Stand des Zuschlags steht in
@@ -202,17 +223,8 @@ def compute(eng, now_ts: int, boost: dict | None = None, bounds: tuple | None = 
     if row["heating"] is False and opened and lo <= hi:  # 0.47.2: ein Thermostat fordert jetzt Wärme an
         row = {**row, "heating": True, "flow": lo, "idle": False,
                "why": f"{', '.join(opened)}: Ventil offen – Thermostat fordert Wärme an"}
-    if row["heating"] is None:
-        return _off(None, row["why"], **common), reset
-    if row["heating"] is False:
-        pump = br.idle_flow(eng.cfg, bounds) if row.get("idle") else None
-        if pump is not None:  # 0.46.5: kein Bedarf – Heizbetrieb bleibt an, nur die Pumpe läuft
-            return Target(True, pump, row["why"], base=pump, idle=True, **common), reset
-        return _off(False, row["why"].replace(br.IDLE_TEXT, "Heizbetrieb aus"), **common), reset
-    if lo > hi:
-        what = f"Fußboden-Grenze {br._c(cap)} °C" if cap is not None and cap < br.FLOW_MIN else "Obergrenze"
-        return _off(False, f"{row['why']} – {what} liegt unter {lo} °C: HeatPilot schreibt keinen Vorlauf "
-                           "darunter, Heizbetrieb aus", limited=True, cap_off=True, **common), reset
+    if (fixed := _without_demand(eng, now_ts, row, lo, hi, bounds, common)) is not None:
+        return fixed, reset
     base = min(max(int(row["flow"]), lo), hi)
     load, load_text = _load(eng, run, readings, row["t_out"], lo, hi)
     value, reason = base, row["why"]

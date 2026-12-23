@@ -4,6 +4,8 @@ dem Raum → 100 %), das Anti-Windup zog dafür den I-Anteil weit ins Minus (−
 Vorlauf-Ziel, und in der Sättigung hält der I-Anteil, statt zurückgerechnet zu werden."""
 from types import SimpleNamespace
 
+import pytest
+
 from heatpilot import valve_pid
 from heatpilot.boiler_flow import Target
 
@@ -42,8 +44,11 @@ def test_old_state_starts_fresh_once():
 
 def test_feedforward_uses_heatpilots_flow_target(tmp_path):
     eng, _, _, vp = vhouse(tmp_path)  # gemessen 45 °C
-    assert vp._heat_flow() == 45.0  # ohne Weg B: gemessen
+    assert vp._heat_flow(T0) == 45.0  # ohne Weg B: gemessen
     eng.boiler_control = SimpleNamespace(view={"target": Target(heating=True, flow=55, reason="x")})
-    assert vp._heat_flow() == 55.0
+    assert vp._heat_flow(T0) == 55.0
+    eng.boiler_control.view = {"target": Target(heating=True, flow=37, reason="x")}
+    assert vp._heat_flow(T0 + 30) == pytest.approx(54.85)  # 0.80: ein Sprung für einen Takt ändert fast nichts …
+    assert vp._heat_flow(T0 + 3630) == 37.0                # … ein bleibendes Ziel gilt nach 1 h
     eng.boiler_control.view = {"target": Target(heating=False, flow=None, reason="aus")}
-    assert vp._heat_flow() == 45.0
+    assert vp._heat_flow(T0) == 45.0

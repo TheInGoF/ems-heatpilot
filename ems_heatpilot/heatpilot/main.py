@@ -19,11 +19,12 @@ from . import boiler_period, disinfect_entity, disinfect_rule, floor_limit, hous
 from . import card_bridge, fixed_rooms, room_ids, room_switch, valve_device  # 0.44: feste Raumkennung, Thermostatwechsel; 0.56: Karten
 from . import live_log  # 0.50: Entscheidung von Weg B ins 30-s-Protokoll
 from . import room_heating, sensor_gone, valve_learn  # 0.45: Heizleistung vom alten Thermostat; 0.45.1
-from . import batteries, heat_stop, room_contacts, room_measurements, valve_leak  # 0.70: Ventil schließt nicht; 0.77: Heizsperre
+from . import batteries, fill_mode, heat_stop, room_contacts, room_measurements, valve_leak  # 0.70: Ventil schließt nicht; 0.77: Heizsperre
 from .app_jobs import JobsMixin
 from .backfill import run_backfill
 from .boiler_control import BoilerControl
 from .boiler_health import BoilerHealth
+from .boiler_limits import BoilerLimits, entities as limit_entities
 from .valve_pid_control import ValvePidControl
 from .boiler_entity import flow_target, heat_target, regulator_block, same_entity
 from .control import Control
@@ -45,25 +46,9 @@ from .web import make_app
 log = logging.getLogger("heatpilot")
 CONTROLS_EVERY_S = 3600  # Kesselsteuerungen (0.36.1) beim ersten Kontakt und danach stündlich prüfen
 
-DATA_VERSION = 13  # 3: Warmwasser-Auskühlen · 4: große Zapfungen · 5: Ladeerkennung · 6 (0.20): Sonne
-#                   7 (0.26): Hausmodell mit Fremdwärme, Auskühlzeit, mittiger Ableitung, Heizperiode
-#                   8 (0.27): Raummodelle – Pumpe liefert Wärme, gerichtetes Vergessen, Sonne ≥ 0
-#                   9 (0.28): Warmwasser – Nennleistung aus Einstellungen, Sonderladungen, Trefferquote
-#                  10 (0.30): Raummodelle – Startunsicherheit je Parameter, langsameres Vergessen,
-#                             Ausreißer-Schwelle mit Vorhersage-Unsicherheit
-#                  11 (0.31): Hausmodell – Auskühlen in zwei Phasen, Warmwasser aus Altdaten herausgerechnet
-#                  12 (0.32): Warmwasser – Ladung mit Nachlauf, Zapfungen über Zeitfenster, Reserve je Ereignis,
-#                             mittlere Brennerleistung, Ersparnis über denselben Zeitraum;
-#                             Anwesenheit – lange Abwesenheit nicht als Gewohnheit, Lernschritte je Feld,
-#                             Heimfahrt-Tempo nur aus durchgehender Annäherung;
-#                             Hausmodell aus Tageswerten, Auskühlen mit Übertemperatur aus der Bilanz,
-#                             schnelle Phase je Anlage, Raum-Startwerte aus dem Haus; Zeitplan-Empfehlungen
-#                  13 (0.33): Fremdwärme-Ereignisse je Raum (Kamin, Ofen) – nicht gelernt, Stundenwerte ext_frac
-#                  0.39 bleibt bei 13: Die Ventilmodelle sind neu und haben einen eigenen Stand (valve_model.VERSION).
-#                  Fehlt ein Modell oder passt sein Stand nicht, lernt es im Takt aus den gespeicherten Messwerten
-#                  (room_samples, bis 60 Tage) in Abschnitten nach – Raum-, Haus- und alle übrigen Modelle bleiben,
-#                  wie sie sind, und es wird nichts aus Home Assistant neu geholt. „Lernstand neu berechnen“ verwirft
-#                  auch sie.
+# Stand der gelernten Daten: höher = Lernstand einmal aus den gespeicherten Messwerten neu berechnen (die Gründe je
+# Stand stehen im CHANGELOG). Die Ventilmodelle haben einen eigenen Stand (valve_model.VERSION).
+DATA_VERSION = 13
 
 
 class App(JobsMixin):
@@ -176,6 +161,8 @@ class App(JobsMixin):
         await room_switch.resume(eng)  # Neulernen nach einem Wechsel, das ein Neustart unterbrach
         self._build_control(eng, found, old)
         batteries.attach(eng, idx)
+        eng.valve_manual = valve_device.manual_switches(found.rooms, idx)  # 0.80: „Manual mode“ der Shelly TRV
+        self.control.manual = set(eng.valve_manual.values())
         room_measurements.check(eng)
         self._restart_emsesp()
         self.status = "läuft"
@@ -239,7 +226,8 @@ class App(JobsMixin):
         entity = target_entity(cfg, found, eng.states)
         boiler = {"flow": flow_target(cfg, found, eng.states), "heating": heat_target(cfg, found, eng.states),
                   "period": boiler_period.target(cfg, found, eng.states)}  # 0.48: Antipendelzeit
-        writes = {"flow": boiler["flow"][0], "heating": boiler["heating"][0], "max": cfg.max_flow_temp,
+        limits = limit_entities(found, eng.states)  # 0.80: Heiztemperatur (Obergrenze) und Ausschaltdifferenz
+        writes = {"limits": limits, "flow": boiler["flow"][0], "heating": boiler["heating"][0], "max": cfg.max_flow_temp,
                   "period": boiler["period"][0] if cfg.boiler_period else None,
                   "floors": floor_limit.floor_rooms(cfg, found.rooms),
                   "pump": cfg.boiler_idle == "pumpe"} if cfg.writes_boiler() else None
@@ -260,6 +248,7 @@ class App(JobsMixin):
                                      carry=old.dhw_control if old is not None else None)
         eng.boiler_control = BoilerControl(eng, self.control, eng.notifier, boiler,
                                            carry=old.boiler_control if old is not None else None)
+        eng.boiler_limits = BoilerLimits(eng, self.control, eng.notifier, limits)
         eng.disinfect_control = DisinfectControl(eng, self.control, eng.notifier, dis,
                                                  carry=getattr(old, "disinfect_control", None))
         eng.valve_pid = ValvePidControl(eng, self.control, eng.notifier,
@@ -421,6 +410,7 @@ async def health_step(app: App, now: float | None = None) -> None:
     if health is not None:
         health.step(now)
         heat_stop.step(eng, now)  # 0.77: „Heizen abschalten“ an – Protokoll und Meldung
+        fill_mode.step(eng, now)  # 0.80: Auffüllmodus nach 30 min beenden
         await send_notes(app, eng)
 
 
@@ -441,6 +431,8 @@ async def boiler_step(app: App, now: float | None = None) -> int:
     except Exception:  # noqa: BLE001 – nur das Protokoll
         log.exception("Kessel über HeatPilot: Entscheidung nicht ins 30-s-Protokoll geschrieben")
     n = await ctl.apply(now)
+    if (limits := getattr(eng, "boiler_limits", None)) is not None:
+        n += await limits.step(now)
     await send_notes(app, eng)
     return n
 

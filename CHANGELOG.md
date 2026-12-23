@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.80.0
+- **Ventile reagieren sofort.** Nach einem Knopfdruck oder neuem Soll stellt HeatPilot die Ventile gleich. Zeigt ein Ventil den Wert nicht, sendet HeatPilot ihn nach 60 s erneut, bis er ankommt. Nach 15 min ohne Antwort kommt eine Meldung. Die einstündige Pause nach drei Fehlschlägen entfällt.
+- **„Manual mode“** der Shelly TRV schaltet HeatPilot ein, wenn er aus ist. Ohne ihn regelt das Thermostat selbst und verstellt das Ventil.
+- Ein von Hand gestelltes Ventil bleibt eine Stunde so, auch wenn noch ein Befehl von HeatPilot unterwegs war.
+- Ventile springen nicht mehr mit jedem Wechsel des Kessel-Solls. HeatPilot glättet das Vorlaufziel dafür über eine Stunde.
+- **Neu: Übersicht → Wartung.** Der **Auffüllmodus** öffnet 30 min alle Ventile auf 100 % und lässt die Heizungspumpe laufen. Bei zu wenig Druck führt die rote Meldung direkt dorthin.
+- **Druckverlauf** mit allen Nachfüllungen, Abstand und Druckverlust, auch als PDF für den Heizungsbauer. HeatPilot erkennt jetzt auch langsames Nachfüllen und durchsucht einmal alle alten Messwerte.
+- **Einstellungen → Kessel → Heizwasser begrenzen:** Die maximale Vorlauftemperatur ist hierher umgezogen (vorher Kesseldaten) und gilt nun auch als Heiztemperatur am Kessel. Neu ist die Grenze für die Ausschaltdifferenz. 0 lässt den Wert des Kessels stehen.
+
 ## 0.79.1
 - Beim Hinzufügen eines Ventils regelt HeatPilot die anderen Räume ohne Unterbrechung weiter. Direkt nach dem Speichern zeigen HeatPilot und die Raumkarte wieder das gültige Raumsoll, auch wenn ein Shelly TRV lokal „Aus / 4 °C“ meldet.
 - Der nächste 30-Sekunden-Takt berücksichtigt auch das neue Ventil. Speichern allein sendet keinen Stellbefehl. Laufende Fensterpausen, manuelle Vorgaben, Boosts und ausstehende Ventilbestätigungen der unveränderten Räume bleiben erhalten.

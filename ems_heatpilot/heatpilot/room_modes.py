@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import time
 
-from . import mold, room_contacts
+from . import mold, room_contacts, valve_command
 
 FROST_C = room_contacts.FROST_C
 LABELS = {"aus": "Aus (Frostschutz)", "manuell": "Manuell", "boost": "Boost"}
@@ -53,9 +53,8 @@ def _set(app, climate: str, own: dict | None, now: float) -> None:
         ctl._save()  # HeatPilots nächstes Soll löst auch den Timer am Thermostat ab
     vp = getattr(app.eng, "valve_pid", None)
     if vp is not None:
-        saved = (vp.state.get("rooms") or {}).get(climate, {})
-        for valve in (saved, *saved.get("valves", {}).values()):
-            valve.pop("hold_until", None)  # beendet „von Hand am Ventil“ für alle Heizkörper dieses Raums
+        # beendet „von Hand am Ventil“ für alle Heizkörper dieses Raums und stellt sie gleich (0.80)
+        valve_command.hurry((vp.state.get("rooms") or {}).get(climate, {}))
     from .controlloop import KV_STATE  # spät: controlloop nutzt dieses Modul
     loop.store.put(KV_STATE, loop.state)
 

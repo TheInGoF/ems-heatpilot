@@ -36,8 +36,7 @@ FLOW_WHAT, HEAT_WHAT = "das Vorlauf-Soll", "der Heizbetrieb"
 FLOW_HINT = re.compile(r"flow|vorlauf", re.IGNORECASE)
 HEAT_HINT = re.compile(r"heat|heiz", re.IGNORECASE)
 # weitere bekannte Kesselwerte (EMS-ESP-Namen) ohne Rolle, die nie das Vorlauf-Soll bzw. der Heizbetrieb sind
-OTHER_FLOW = {"heatingtemp": "Heiztemperatur (Obergrenze)", "heating_temperature": "Heiztemperatur (Obergrenze)",
-              "wwflowtempoffset": "Warmwasser: Anhebung Vorlauf", "dhw_flowtempoffset": "Warmwasser: Anhebung Vorlauf",
+OTHER_FLOW = {"wwflowtempoffset": "Warmwasser: Anhebung Vorlauf", "dhw_flowtempoffset": "Warmwasser: Anhebung Vorlauf",
               "selburnpow": "Brennerleistung (Soll)", "boil2hyston": "Einschaltdifferenz"}
 OTHER_SWITCH = {"wwactivated": "Warmwasser-Betrieb", "dhw_activated": "Warmwasser-Betrieb",
                 "wwcirc": "Zirkulation", "dhw_circ": "Zirkulation", "wwcircpump": "Zirkulationspumpe",

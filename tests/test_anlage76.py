@@ -72,19 +72,22 @@ def test_last_code_once(tmp_path):
     assert len(notifier.queue) == 1 and bh.K_ERROR not in notifier.open_keys()
 
 
+def sample(store, ts, press, pump, ret=30.0, flow=32.0):
+    store.add_sample(ts, {"syspress": press, "pump_on": pump, "ret": ret, "flow": flow})
+
+
 def test_refill_same_pump_state(tmp_path):
-    eng, store, _, health = make(tmp_path, sys_press=0.4, pump_mod=99)
-    health.step(T0)                                   # Pumpe an: 0,4 bar
-    eng.values.update(sys_press=0.1, pump_mod=0)
-    health.step(T0 + 3600)                            # Pumpe aus: 0,1 bar – kein Nachfüllen
-    eng.values.update(sys_press=0.4, pump_mod=99)
-    health.step(T0 + 7200)                            # Pumpe wieder an: +0,3 nur durch die Pumpe
+    _, store, _, health = make(tmp_path)
+    health.step(T0)
+    for i, (press, pump) in enumerate([(0.4, 1), (0.1, 0), (0.1, 0), (0.4, 1)]):  # +0,3 nur durch die Pumpe
+        sample(store, T0 + 300 * i, press, pump)
+    health.step(T0 + 1200)
     assert events(store, "refill") == []
-    eng.values.update(sys_press=1.5)
-    health.step(T0 + 7500)
+    sample(store, T0 + 1200, 1.5, 1)
+    health.step(T0 + 1500)
     assert [e["text"] for e in events(store, "refill")] == ["Anlage nachgefüllt: 0,4 bar → 1,5 bar"]
-    eng.values.update(sys_press=1.4, pump_mod=0)
-    health.step(T0 + 9000)                            # Pumpe aus: 0,1 → 1,4, aber dasselbe Nachfüllen
+    sample(store, T0 + 2700, 1.4, 0)
+    health.step(T0 + 3000)                            # Pumpe aus: 0,1 → 1,4, aber dasselbe Nachfüllen
     assert len(events(store, "refill")) == 1
     assert health.state["refills"][-1]["to"] == 1.5
 

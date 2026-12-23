@@ -29,9 +29,7 @@ ROLE = "dhw_seltemp"
 WHAT = "das Warmwasser-Soll"
 # Hinweis auf Warmwasser im Namen der Entität oder im Anzeigenamen
 DHW_HINT = re.compile(r"dhw|ww|warm|wasser|water|speicher|tank|cylinder|sanit", re.IGNORECASE)
-# weitere bekannte Kesselwerte (EMS-ESP-Namen) mit °C, für die es keine Rolle gibt
-OTHER_VALUES = {"heatingtemp": "Heiztemperatur (Obergrenze)", "heating_temperature": "Heiztemperatur (Obergrenze)"}
-NOT_DHW = eg.other_names(ROLE, OTHER_VALUES)
+NOT_DHW = eg.other_names(ROLE)
 
 
 # ------------------------------------------------------------------ Vorschlag und Wahl

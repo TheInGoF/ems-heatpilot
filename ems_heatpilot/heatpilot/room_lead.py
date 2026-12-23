@@ -90,6 +90,17 @@ def check_valve_call(valves: dict[str, str], entity_id: str, data: dict, state: 
         raise PermissionError(f"Ventilstellung {value} % außerhalb der Grenzen von {entity_id}")
 
 
+def check_manual_call(allowed, entity_id: str, service: str, data: dict, state: dict | None) -> None:
+    """Schalter „Manual mode“ eines direkt geführten Ventils (0.80): nur einschalten, ohne Daten, nur wenn er „aus“
+    meldet – ausgeschaltet regelt das Thermostat nach seiner eigenen Temperatur statt nach HeatPilots Öffnung."""
+    if entity_id not in allowed or not entity_id.startswith("switch."):
+        raise PermissionError(f"switch auf {entity_id} ist gesperrt – kein „Manual mode“ eines geführten Ventils")
+    if service != "turn_on" or data:
+        raise PermissionError(f"switch.{service} auf {entity_id} ist gesperrt – „Manual mode“ nur einschalten")
+    if (state or {}).get("state") != "off":
+        raise PermissionError(f"„Manual mode“ {entity_id} meldet nicht „aus“ – gesperrt")
+
+
 def _num(value) -> float | None:
     try:
         return None if isinstance(value, bool) else float(value)
