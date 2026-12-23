@@ -27,7 +27,7 @@ Bei jedem Schritt (30 s) neu gerechnet, ohne eigenen Zustand – nur der Takt-Bo
    wartet, spielt dafür keine Rolle mehr (das macht 3.). Die Antipendelzeit des Kessels bleibt, wie sie ist.
 5. **Fußboden-Grenze hart** – ``floor_limit.flow_cap`` mit den Messwerten von jetzt, auch beim Boost und Vorheizen;
    liegt sie unter 35 °C, ist der Heizbetrieb aus (darunter schreibt HeatPilot keinen Vorlauf).
-6. **Obergrenze** ``max_flow_temp`` und die Grenzen, die Home Assistant für die Entität meldet (``bounds``); das
+6. **Obergrenze** ``max_flow_temp`` und die Grenzen des Kessels (``bounds``: die der Entität und seine Heiztemperatur); das
    Ergebnis in ganzen Grad. ``Target.hi`` ist die Obergrenze jetzt – darüber schreibt ``boiler_control`` als Schutz
    sofort zurück. Seit 0.50 senkt ``boiler_control`` nicht, solange der Brenner noch keine 10 min läuft.
 
@@ -250,7 +250,7 @@ def compute(eng, now_ts: int, boost: dict | None = None, bounds: tuple | None = 
         reason = f"{reason} – begrenzt durch {cap_why}"
     elif limited and flow >= hi and "begrenzt" not in reason and bounds and bounds[1] is not None \
             and hi == math.floor(bounds[1] + 1e-9):
-        reason = f"{reason} – begrenzt durch den Höchstwert der Entität ({hi} °C)"
+        reason = f"{reason} – begrenzt durch den Höchstwert des Kessels ({hi} °C)"
     return Target(True, flow, reason, base=base, load=load, load_text=load_text, stall_k=sk, stalled=stalled,
                   boost_k=k, boost_wanted=wanted, waiting=_waiting(eng, readings), cycling=cyc, limited=limited, opened=opened,
                   **common), new_boost

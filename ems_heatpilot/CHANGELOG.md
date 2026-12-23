@@ -2,6 +2,10 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.80.2
+- **Heizwasser begrenzen:** Gibt der Kessel seine Heiztemperatur selbst vor, z. B. am Drehregler, sagt die Meldung jetzt, was zu tun ist: den Drehregler von „Auto“ auf die maximale Vorlauftemperatur stellen. HeatPilot versucht das Senken dann nur noch einmal am Tag. Solange HeatPilot steuert, gilt deine maximale Vorlauftemperatur trotzdem.
+- **Drehregler als Obergrenze:** Steht der Drehregler unter der maximalen Vorlauftemperatur, z. B. auf 53 °C, fordert HeatPilot nur noch so viel an. Sonst lehnt der Kessel das Vorlauf-Soll ab, und HeatPilot pausiert nach drei Versuchen.
+
 ## 0.80.1
 - **Druckverlauf:** Die Liste zeigt nur noch echte Nachfüllungen. Bisher zählte manchmal auch das Anlaufen der Pumpe, weil es den Druck um bis zu 0,3 bar hebt. Jetzt muss der Druck danach höher bleiben. HeatPilot baut die Liste nach dem Update einmal neu auf. Kleine Füllungen erscheinen erst am Tag danach.
 - **PDF:** Die Datei heißt jetzt `JJJJMMTT_druckverlauf.pdf`, z. B. `20261223_druckverlauf.pdf` – auch beim Teilen und Sichern aus der Ansicht.

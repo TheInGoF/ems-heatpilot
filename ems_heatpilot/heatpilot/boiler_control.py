@@ -208,9 +208,10 @@ class BoilerControl(BoilerStatus, BoilerWatch):
         return (own is None or abs(flow - own) >= 1) and now - since <= DHW_PRE_S
 
     def bounds(self) -> tuple[float | None, float | None]:
-        """(min, max) der Entität des Vorlauf-Solls laut Home Assistant – Grenzen fürs Ziel (``boiler_flow``)."""
+        """(min, max) fürs Ziel (``boiler_flow``): Grenzen der Entität und die Heiztemperatur am Kessel (0.80.2)."""
         eid = self.entities["flow"]
-        return be.bounds(self.eng.states.get(eid) if eid else None)
+        lo, hi = be.bounds(self.eng.states.get(eid) if eid else None)
+        return lo, min((v for v in (hi, be.boiler_top(self.eng)) if v is not None), default=None)
 
     def blocker(self, now: float | None = None) -> str | None:
         """Warum jetzt nicht geschrieben werden darf (Regler am Bus, Entitäten, EMS-ESP, „Heizen abschalten“) – None =

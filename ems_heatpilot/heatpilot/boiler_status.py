@@ -155,7 +155,7 @@ class BoilerStatus:
         st, mode, v = self.state, self.mode, self.view
         paused, lc, fl, boost = st.get("paused"), st.get("last_check"), st.get("foreign_last"), st.get("boost") or {}
         foreign = st.get("foreign") or []
-        lo, hi = br.flow_limits(self.eng.cfg, None, be.bounds(self.eng.states.get(self.entities["flow"] or "")))
+        lo, hi = br.flow_limits(self.eng.cfg, None, self.bounds())
         flow_ent, heat_ent = self.entities["flow"], self.entities["heating"]
         return {
             "mode": mode, "modes": list(br.BOILER_MODES), "writes": mode == "heatpilot",

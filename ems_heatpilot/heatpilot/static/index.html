@@ -6777,7 +6777,7 @@ function renderSettings() {
     </div>`) +
     card("Kessel steuern", boilerSectionHtml(s, BOILC) + emInline("kessel_hp")) +
     card("Heizwasser begrenzen", `<div class="form-grid">
-      ${field("Maximale Vorlauftemperatur (°C)", num("f-max_flow_temp", s.max_flow_temp, "1"), "HeatPilot fordert nie mehr an. Bei „HeatPilot steuert“ senkt es auch die Heiztemperatur am Kessel darauf – sie gilt, wenn HeatPilot ausfällt.")}
+      ${field("Maximale Vorlauftemperatur (°C)", num("f-max_flow_temp", s.max_flow_temp, "1"), "HeatPilot fordert nie mehr an. Bei „HeatPilot steuert“ senkt es auch die Heiztemperatur am Kessel darauf – sie gilt, wenn HeatPilot ausfällt. Gibt sie ein Drehregler am Kessel vor, stell ihn auf denselben Wert.")}
       ${field("Ausschaltdifferenz höchstens (K)", num("f-boiler_hyst_max", s.boiler_hyst_max ?? 0, "1"), "So weit über dem Vorlauf-Soll geht der Brenner erst aus. 0 = Wert des Kessels, sonst 2 bis 20. Klein = weniger heiß, aber mehr Starts. Bei 0 kommt der Wert von vorher zurück.")}
     </div><div class="dhw-box" id="limit-box">${limitHtml((BOILC || {}).status)}</div>`), true) +  // Weg B (0.41), oben
     part("haus", card("Benachrichtigungen", emInline("benachrichtigungen"))) +

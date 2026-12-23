@@ -136,6 +136,13 @@ def bounds(state: dict | None) -> tuple[float | None, float | None]:
     return num(attrs.get("min")), num(attrs.get("max"))
 
 
+def boiler_top(eng) -> float | None:
+    """Eigene Heiztemperatur des Kessels (oft am Drehregler gewählt, 0.80.2): Mehr nimmt er als Vorlauf-Soll nicht an.
+    Unter ``FLOW_MIN`` None – damit ließe sich nicht heizen, der Wert ist dann eher „aus“ als eine Grenze."""
+    top = num(eng._boiler("heating_temp"))
+    return top if top is not None and top >= FLOW_MIN else None
+
+
 def same_entity(cfg, found, states: dict) -> str | None:
     """Vorlauf-Soll und Warmwasser-Soll auf derselben Entität (eingestellt oder erkannt): beide Schreibwege gesperrt –
     sonst prüfte ``Control`` das Warmwasser-Soll mit den Grenzen des Vorlaufs (oder umgekehrt)."""

@@ -1323,7 +1323,7 @@ als Hinweis da; hält es 15 min an, kommt eine Meldung.
   aus (seit 0.49.1; mancher Kessel ohne Regler nimmt „aus“ gar nicht an). Zeigt er bei der Prüfung nach „aus“ noch
   „an“, aber den Ruhewert, ist das kein Fehlschlag.
 - **Schutz über der Grenze:** Zeigt der Kessel ein Vorlauf-Soll über der Grenze, die gerade gilt (Fußboden-Grenze, die
-  z. B. mit einem RTL-Raum neu greift, höchster Vorlauf, Höchstwert der Entität – auch wenn nur Home Assistant oder nur
+  z. B. mit einem RTL-Raum neu greift, höchster Vorlauf, Höchstwert der Entität, Drehregler am Kessel – auch wenn nur Home Assistant oder nur
   EMS-ESP es zeigt), schreibt HeatPilot sofort die Grenze bzw. das Ziel – ohne 60-s-Abstand und ohne auf eine offene
   Prüfung zu warten (sie wird ersetzt). Braucht gerade kein Raum Wärme, gilt sofort das Vorlauf-Soll „nur Pumpe“
   (20 °C) bzw. bei „Heizbetrieb ganz aus“ geht der Heizbetrieb sofort aus – ebenso, wenn die Fußboden-Grenze unter
@@ -1523,7 +1523,12 @@ das Wasser höchstens **maximale Vorlauftemperatur + Ausschaltdifferenz** warm, 
 | **Ausschaltdifferenz höchstens (K)** | So weit über dem Vorlauf-Soll geht der Brenner erst aus (`boilhystoff`). 0 = Wert des Kessels, sonst 2–20 K. Klein: weniger heiß, aber mehr Brennerstarts. |
 
 - HeatPilot schreibt nur, wenn der Kessel über der Grenze liegt. Kleinere Werte bleiben stehen.
-- Nach 60 s liest es zurück und wiederholt nach 1, 5 und dann je 60 min. Nach drei Versuchen kommt eine Meldung.
+- Nach 60 s liest es zurück und wiederholt nach 1 und 5 min. Bleibt der Kessel nach drei Versuchen bei seinem Wert, kommt eine
+  Meldung, und HeatPilot versucht es nur noch einmal am Tag (seit 0.80.2).
+- **Drehregler am Kessel:** Bei manchen Kesseln (z. B. Buderus mit BC10) gibt er die Heiztemperatur vor; „Auto“ heißt dort 90 °C.
+  Weder EMS-ESP noch HeatPilot können ihn überstimmen. Stell ihn auf die maximale Vorlauftemperatur, z. B. 55 °C. HeatPilot
+  fordert nie mehr an, als der Drehregler zulässt, und regelt darunter weiter wie bisher. Solange es steuert, wird das Heizwasser auch in Stellung „Auto“ nicht heißer; der Drehregler
+  zählt, wenn HeatPilot ausfällt. Warmwasser begrenzt er laut BC10-Anleitung nicht.
 - Zurück: Ausschaltdifferenz auf 0 stellt den Wert von vorher wieder her; eine höhere maximale Vorlauftemperatur hebt
   auch die Heiztemperatur wieder an (höchstens bis zum Wert von vorher). Erst danach „Kessel über HeatPilot“ ausschalten –
   dann schreibt HeatPilot nichts mehr, und die Werte bleiben, wie sie sind.

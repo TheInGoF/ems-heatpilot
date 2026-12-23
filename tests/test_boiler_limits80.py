@@ -4,9 +4,10 @@ Ausschaltdifferenz auf den eingestellten Höchstwert; wiederholen, melden, zurü
 import pytest
 
 from heatpilot import boiler_limits as bl
+from heatpilot.boiler_flow import compute
 from heatpilot.config import Config, validate
 from heatpilot.control import Control
-from test_boiler41 import FLOW, HEAT, T0, calls, house
+from test_boiler41 import FLOW, HEAT, T0, calls, house, step
 from test_control34 import run
 
 TOP, HYST = "number.boiler_heatingtemp", "number.boiler_boilhystoff"
@@ -65,14 +66,19 @@ def test_writes_both_checks_and_stays_quiet(tmp_path):
     assert view["top"] == 60 and not view["values"]["top"]["open"]
 
 
-def test_repeats_and_tells_after_three_tries(tmp_path):
+def test_boiler_with_a_dial_tells_once_and_tries_daily(tmp_path):
+    """23.12.2026: Drehregler auf „Auto“ gibt 90 °C vor, auch EMS-ESP kann den Wert nicht ändern."""
     eng, ha, lim = limited(tmp_path, boiler_hyst_max=0)
-    assert [run(lim.step(T0 + t)) for t in (0, 60, 360, 3000, 3960)] == [1, 1, 1, 0, 1]
+    assert [run(lim.step(T0 + t)) for t in (0, 60, 360)] == [1, 1, 1]
+    assert not eng.notifier.open_keys() and not lim.as_dict(T0 + 360)["values"]["top"]["refused"]  # noch nicht geprüft
+    assert [run(lim.step(T0 + t)) for t in (420, 3960, 43200)] == [0, 0, 0]
     text = eng.notifier.open_keys()[f"{bl.K_FAIL}:top"]
-    assert "Heiztemperatur" in text and "zeigt 90 °C" in text
-    eng.states[TOP]["state"] = "55"
-    run(lim.step(T0 + 4000))
-    assert not eng.notifier.open_keys()
+    assert "bleibt bei Heiztemperatur" in text and "90 °C" in text and "von „Auto“ auf etwa 55 °C" in text
+    assert lim.as_dict(T0 + 420)["values"]["top"]["refused"]
+    assert run(lim.step(T0 + 360 + 86400)) == 1
+    eng.states[TOP]["state"] = "50"  # Drehregler gestellt
+    assert run(lim.step(T0 + 90000)) == 0
+    assert not eng.notifier.open_keys() and not lim.as_dict(T0 + 90000)["values"]["top"]["refused"]
 
 
 def test_hysteresis_comes_back_when_switched_off(tmp_path):
@@ -94,6 +100,32 @@ def test_nothing_without_heatpilot_or_with_regulator(tmp_path):
     (tmp_path / "b").mkdir()
     eng, ha2, lim = limited(tmp_path / "b", regulator=True)
     assert run(lim.step(T0)) == 0 and not calls(ha) and not calls(ha2)
+
+
+@pytest.mark.parametrize("dial, hi, top", [("53", 53, 58), ("90", 55, 60), ("0", 55, 60), ("unavailable", 55, 60)])
+def test_never_asks_for_more_than_the_dial_allows(tmp_path, dial, hi, top):
+    """Der Kessel lehnt ein Vorlauf-Soll über seiner Heiztemperatur ab – nach drei Fehlschlägen pausierte HeatPilot."""
+    eng, _, lim = limited(tmp_path, top=dial, hyst="5")
+    bc = eng.boiler_control
+    target, _ = compute(eng, T0, None, bc.bounds())
+    assert target.hi == hi and target.flow <= hi
+    assert bc.as_dict()["rules"]["flow_max"] == hi and lim.as_dict(T0)["top"] == top
+
+
+def test_fallback_to_the_dial_is_no_foreign_writer(tmp_path):
+    """EMS-ESP startet neu: Der Kessel zeigt kurz seine 53 °C – keine Meldung, keine Pause. 47 °C wären fremd."""
+    for value, foreign in ((53, 0), (47, 1)):
+        (tmp_path / str(value)).mkdir()
+        eng, _, _ = limited(tmp_path / str(value), top="53")
+        bc = eng.boiler_control
+        step(bc, T0)
+        wrote = calls(eng.boiler_control.control.ha)[0][3]["value"]
+        assert wrote not in (47, 53)
+        eng.states[FLOW]["state"] = str(wrote)
+        step(bc, T0 + 60)
+        eng.states[FLOW]["state"] = str(value)
+        step(bc, T0 + 90)
+        assert len(bc.state.get("foreign") or []) == foreign, value
 
 
 # ------------------------------------------------------------------ Schutz in Control

@@ -22,6 +22,7 @@ import time
 
 from . import boiler_health
 from . import boiler_rule as br
+from .boiler_entity import boiler_top
 from .boiler_rule import CHECK_TOL_K, FOREIGN_MAX, FOREIGN_WINDOW_S, HINT_S, PUMP_FLOW, shown
 from .boiler_status import ACT_FOREIGN, ACT_PAUSE, ACT_RESUME
 
@@ -64,8 +65,9 @@ class BoilerWatch:
     # -------------------------------------------------------------- fremde Schreiber, Wächter
     def _watch(self, ts: int, cur: dict, charging: bool, blocked: str | None) -> None:
         """Fremden Schreiber erkennen: ein Wert anders als zuletzt gesehen, ohne dass HeatPilot schrieb. Zurück auf
-        den eigenen Wert ist nicht fremd; gesperrt (Regler am Bus …) zählt nichts, der Bezug beginnt danach neu."""
-        changes = []
+        den eigenen Wert ist nicht fremd, ebenso der Rückfall des Kessels auf seine Heiztemperatur (0.80.2, z. B. 53 °C
+        am Drehregler, wenn EMS-ESP neu startet); gesperrt (Regler am Bus …) zählt nichts, der Bezug beginnt danach neu."""
+        changes, top = [], boiler_top(self.eng)
         for what in ("flow", "heating"):
             ch = self._ch(what)
             seen = ch.get("seen")
@@ -79,7 +81,7 @@ class BoilerWatch:
                     or (what == "flow" and float(cur[what]) <= PUMP_FLOW + CHECK_TOL_K)):  # 0.48.1: verworfen
                 continue
             last = ch.get("last")
-            if last and same(what, cur[what], last["value"]):
+            if (last and same(what, cur[what], last["value"])) or (what == "flow" and same(what, cur[what], top)):
                 continue
             changes.append((what, seen, cur[what]))
         if changes:

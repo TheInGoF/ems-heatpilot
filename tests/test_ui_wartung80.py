@@ -64,6 +64,9 @@ def test_limit_card(tmp_path):
     text = show(tmp_path, f"limitHtml({json.dumps({'limits': limits})})")
     assert "55 + 10 = 65 °C" in text and "{ok} Heiztemperatur am Kessel: 55 °C" in text
     assert "{warn} Ausschaltdifferenz: 10 K – soll höchstens 5 K, 2. Versuch" in text
+    dial = {**limits, "values": {**limits["values"], "top": {**value, "current": 90, "tries": 3, "refused": True}}}
+    text = show(tmp_path, f"limitHtml({json.dumps({'limits': dial})})")
+    assert "{warn} Heiztemperatur am Kessel: 90 °C – gibt der Kessel selbst vor" in text and "auf etwa 55 °C stellen" in text
     limits["values"]["hyst"]["want"] = None
     assert "nicht begrenzt" in show(tmp_path, f"limitHtml({json.dumps({'limits': limits})})")
     assert "nicht verfügbar" in show(tmp_path, "limitHtml(null)")

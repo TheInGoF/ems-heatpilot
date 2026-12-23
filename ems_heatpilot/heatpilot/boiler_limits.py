@@ -13,8 +13,10 @@ HeatPilot“ = „heatpilot“ setzt HeatPilot deshalb:
 Höchste Temperatur des Heizwassers also: Vorlauf-Soll + Ausschaltdifferenz (``top``). Das Laden des Speichers begrenzt
 das nicht – dort rechnet der Kessel mit seinem eigenen Soll.
 
-Geschrieben wird nur bei einem Unterschied, geprüft nach ``CHECK_S``, wiederholt nach 1, 5 und dann je 60 min; nimmt der
-Kessel den Wert nach ``TELL_TRIES`` Versuchen nicht an, kommt eine Meldung. Gesperrt wie das Vorlauf-Soll
+Geschrieben wird nur bei einem Unterschied, geprüft nach ``CHECK_S``, wiederholt nach 1 und 5 min. Nimmt der Kessel den Wert
+nach ``TELL_TRIES`` Versuchen nicht an, gibt er ihn selbst vor (``refused``) – die Heiztemperatur z. B. am Drehregler des
+Kessels, den kein Gerät am Bus überstimmt (23.12.2026: 90 °C in Stellung „Auto“, auch aus EMS-ESP nicht zu ändern). Dann
+kommt eine Meldung mit der Abhilfe, und HeatPilot versucht es nur noch einmal am Tag. Gesperrt wie das Vorlauf-Soll
 (``BoilerControl.blocker``). ``LimitWrite`` ist der Teil von ``Control``: nur diese zwei Entitäten, nur ganze Grad in
 den Grenzen. Zustand im kv ``boiler_limits.state``: je Wert {orig, sent, ts, tries, due}.
 """
@@ -25,6 +27,7 @@ import logging
 import time
 
 from . import entity_guard as eg
+from .boiler_entity import boiler_top
 from .boiler_rule import CHECK_S, FLOW_MIN
 from .discovery_roles import ROLE_LABELS
 from .values import num
@@ -35,7 +38,7 @@ KV = "boiler_limits.state"
 ROLES = {"top": "heating_temp", "hyst": "hyst_off"}
 UNITS = {"top": "°C", "hyst": "K"}
 HYST_MIN, HYST_MAX = 2, 20         # K – darunter taktet der Brenner nur noch
-RETRY_S = (CHECK_S, 300, 3600)
+RETRY_S = (CHECK_S, 300, 86400)
 TELL_TRIES = 3
 ACT_SET = "limit_set"
 K_FAIL = "boiler_limit_failed"
@@ -103,13 +106,29 @@ class BoilerLimits:
                 self._settled(what, st, cur, int(now))
             elif now >= st.get("due", 0) or value != st.get("sent"):
                 n += await self._write(what, st, cur, value, now)
+            elif self.refused(what, now) and cur > value:
+                self._tell(what, cur, value, int(now))
         return n
 
+    def refused(self, what: str, now: float) -> bool:
+        """Hat der Kessel den Wert nach ``TELL_TRIES`` Versuchen nicht übernommen? Er gibt ihn dann selbst vor."""
+        st = self.state.get(what) or {}
+        return int(st.get("tries") or 0) >= TELL_TRIES and now >= st["ts"] + CHECK_S
+
+    def _tell(self, what: str, cur: float, value: int, ts: int) -> None:
+        name, unit = ROLE_LABELS[ROLES[what]], UNITS[what]
+        text = f"Der Kessel bleibt bei {name} {cur:g} {unit}, HeatPilot kann sie nicht auf {value} {unit} senken."
+        if what == "top":
+            text += (f" Meist gibt sie der Drehregler am Kessel vor: ihn von „Auto“ auf etwa {value} °C stellen. Solange "
+                     "HeatPilot steuert, heizt der Kessel auch so nicht heißer")
+        if self.notifier is not None:
+            self.notifier.problem(f"{K_FAIL}:{what}", text, ts)
+
     def _settled(self, what: str, st: dict, cur: float, ts: int) -> None:
-        """Der Kessel zeigt den gewünschten Wert: Prüfung beendet; nach dem Zurückstellen den Stand vergessen."""
+        """Der Kessel liegt in der Grenze: Prüfung beendet; nach dem Zurückstellen den Stand vergessen."""
         if not st.get("tries"):
             return
-        log.info("Kessel: %s %g %s übernommen", ROLE_LABELS[ROLES[what]], cur, UNITS[what])
+        log.info("Kessel: %s jetzt %g %s", ROLE_LABELS[ROLES[what]], cur, UNITS[what])
         st = {k: v for k, v in st.items() if k not in ("tries", "due")}
         self._save(what, {} if cur == st.get("orig") else st)
         if self.notifier is not None:
@@ -128,9 +147,6 @@ class BoilerLimits:
             log.warning("Kessel: %s %s %s nicht geschrieben (%s)", name, value, unit, err)
         else:
             log.info("Kessel: %s %g → %s %s geschrieben (%d. Versuch)", name, cur, value, unit, tries)
-        if tries == TELL_TRIES and self.notifier is not None:
-            self.notifier.problem(f"{K_FAIL}:{what}", f"Kessel nimmt „{name}“ {value} {unit} nicht an (zeigt {cur:g} "
-                                                      f"{unit}) – bitte am Kessel bzw. in EMS-ESP prüfen", int(now))
         return 1
 
     def _save(self, what: str, st: dict) -> None:
@@ -140,14 +156,16 @@ class BoilerLimits:
     def as_dict(self, now: float | None = None) -> dict:
         """Für die Karten: höchste Heizwassertemperatur und je Wert Kessel, Grenze und Stand."""
         now = time.time() if now is None else now
-        flow, hyst = int(self.eng.cfg.max_flow_temp), num(self.eng._boiler(ROLES["hyst"]))
+        own, hyst = boiler_top(self.eng), num(self.eng._boiler(ROLES["hyst"]))
+        flow = int(min(self.eng.cfg.max_flow_temp, own or self.eng.cfg.max_flow_temp))
         out = {"flow_max": flow, "hyst": hyst, "top": None if hyst is None else round(flow + hyst),
                "blocked": self.blocker(now), "values": {}}
         for what in ROLES:
             st = self.state.get(what) or {}
             out["values"][what] = {"entity": self.entities.get(what), "current": self.current(what),
                                    "want": wanted(what, self.eng.cfg), "orig": st.get("orig"),
-                                   "open": bool(st.get("tries")), "tries": st.get("tries") or 0}
+                                   "open": bool(st.get("tries")), "tries": st.get("tries") or 0,
+                                   "refused": self.refused(what, now)}
         return out
 
 

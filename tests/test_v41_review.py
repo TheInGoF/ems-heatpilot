@@ -427,7 +427,7 @@ def test_target_respects_entity_max(tmp_path):
     eng.states[FLOW]["attributes"]["max"] = 40
     shows(eng, heating=False)
     t, _ = boiler_flow.compute(eng, T0, None, bc.bounds())
-    assert t.flow == 40 and t.hi == 40 and "Höchstwert der Entität" in t.reason
+    assert t.flow == 40 and t.hi == 40 and "Höchstwert des Kessels" in t.reason
     assert step(bc, T0) == 2 and calls(ha) == [("number", "set_value", FLOW, {"value": 40}),
                                                ("switch", "turn_on", HEAT, {})]
     assert br.flow_limits(eng.cfg, None, (38.5, None))[0] == 39
