@@ -104,3 +104,20 @@ def test_control_loop_writes_the_distance_setpoint(tmp_path):
     assert rooms["climate.wz"]["phase"] == "abwesend" and rooms["climate.wz"]["desired"] == 18.0
     assert ha.calls[-1] == ("climate", "set_temperature", "climate.wz", {"temperature": 18.0})
     assert loop.away_km is not None and 13.5 < loop.away_km < 14.5
+
+
+def test_night_with_nobody_home_takes_the_lower_setpoint():
+    """0.80.5: Nacht 17, Abwesenheit 16 – der Nachtbeginn hob ein leeres Haus von 16 auf 17 °C an (24.12.2026)."""
+    cfg = Config(control_mode="heatpilot", away_temp=16.0, night_temp=17.0, away_distance_pct=5.0)
+
+    def sp(hour, **presence):
+        d = desired(wz(), at(MON, hour), cfg, Presence(**presence))
+        return d.setpoint, d.phase, "niemand zu Hause" in d.reason
+
+    assert [sp(h, home_count=0, away_km=60.0) for h in (20, 22)] == [(16.0, "abwesend", True), (16.0, "nacht", True)]
+    assert sp(22, home_count=0) == (16.0, "nacht", True)                  # ohne Entfernung
+    assert sp(22, home_count=0, away_km=10.0) == (17.0, "nacht", True)    # tags 20 °C: die Nacht ist niedriger
+    assert sp(22, home_count=1) == sp(22, home_count=None) == (17.0, "nacht", False)
+    assert sp(22, home_count=0, arrival=at(MON, 22, 10))[0] == 17.0       # gleich zurück: normale Nacht
+    warm = Config(control_mode="heatpilot", away_temp=19.0, night_temp=18.0)  # Vorgabe: Nacht ist niedriger
+    assert desired(wz(), at(MON, 22), warm, Presence(home_count=0)).setpoint == 18.0

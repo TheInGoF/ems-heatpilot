@@ -53,3 +53,15 @@ def test_room_that_cannot_recover_prevents_setback():
     hopeless = run({"climate.schwach": room(0.003)}, rh, hourly, house)  # erreicht 21 °C nie wieder
     assert hopeless.saved_kwh < 1.0
     assert sum(hopeless.room_cold.values()) == 0
+
+
+def test_empty_house_at_night_counts_with_the_lower_setpoint():
+    """0.80.5: nachts niemand zu Hause – die Ersparnis rechnet wie die Steuerung mit dem niedrigeren Wert."""
+    house, hourly, _ = setup(14)
+
+    def saved(home, away, at_night):
+        rows = [{**r, "home_frac": home} for r in hourly]
+        return round(analysis.estimate_savings(rows, house, away, at_night, night, 17.1).saved_kwh, 3)
+
+    assert saved(0.0, 16.0, 17.0) == saved(0.0, 16.0, 16.0) > saved(0.0, 17.0, 17.0)  # leer: nachts auch 16
+    assert saved(1.0, 16.0, 17.0) == saved(1.0, 17.0, 17.0)                           # jemand da: Nacht bleibt 17

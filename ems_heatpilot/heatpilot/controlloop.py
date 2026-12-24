@@ -156,8 +156,8 @@ def desired(room, now: datetime, cfg, presence: Presence, model=None, temp: floa
                 return Desired(_clamp(day_sp, comfort, cfg), "vorheizen",
                                f"Nachtende {end:%H:%M}, Raum braucht {hours:.1f} h", end)
             return Desired(_clamp(night, comfort, cfg), "nacht", f"Nacht bis {end:%H:%M}", start)
-        return Desired(_clamp(night, comfort, cfg), "nacht", f"Nacht bis {end:%H:%M}",
-                       min(end, day_until) if day_until else end)
+        why = f"Nacht bis {end:%H:%M}" + (", niemand zu Hause" if day_phase == "abwesend" else "")
+        return Desired(_clamp(min(night, day_sp), comfort, cfg), "nacht", why, min(end, day_until) if day_until else end)
     nxt = cfg.night_start_after(now)
     until = min(day_until, nxt) if day_until else nxt
     return Desired(_clamp(day_sp, comfort, cfg), day_phase, day_reason, until)

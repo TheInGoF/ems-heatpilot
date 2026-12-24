@@ -263,7 +263,7 @@ class _Run:
         if pres.vacation:
             return min(sp, eff.away_temp), "urlaub", None
         if eff.is_night(t.time()):
-            return min(sp, eff.night_temp), "nacht", None
+            return min(sp, eff.night_temp, eff.away_temp if pres.home_count == 0 else sp), "nacht", None
         if pres.home_count == 0:
             return min(sp, eff.away_temp), "abwesend", None
         return sp, "komfort", None

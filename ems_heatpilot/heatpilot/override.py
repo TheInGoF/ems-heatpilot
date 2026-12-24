@@ -111,6 +111,8 @@ def apply(loop, ts: int, first: dict, presence, rooms) -> dict:
             continue  # Tag: nur die Nacht endet – was tagsüber ohnehin gilt, bleibt
         away = mode == "abwesend" or (mode == "tag" and presence.home_count == 0)
         sp = cfg.night_temp if mode == "nacht" else cfg.away_temp if away else comfort
+        if nat is not None and mode in ("nacht", "abwesend"):
+            sp = min(sp, nat.setpoint)  # 0.80.5: ein Knopf zum Absenken hebt nichts an (nachts niemand zu Hause)
         out[room.climate] = Desired(_clamp(sp, comfort, cfg), "abwesend" if away else phase, f"nur jetzt: {name}", until)
     return {**first, **out}
 

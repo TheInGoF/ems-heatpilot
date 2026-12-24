@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.80.5
+- **Nachts niemand zu Hause:** Es gilt jetzt der niedrigere Wert aus Nacht- und Abwesenheitstemperatur. Bei 17 °C Nacht und 16 °C Abwesenheit hob HeatPilot ein leeres Haus zum Nachtbeginn von 16 auf 17 °C an.
+- **„Nur jetzt“ Nacht und Abwesend** senken nur noch ab und heben ein schon niedrigeres Soll nicht mehr an. Vorschau und Ersparnis rechnen genauso.
+
 ## 0.80.4
 - **Druckverlauf:** Eine Füllung steht nicht mehr zweimal in der Liste. Lief die Pumpe nach dem Füllen über 12 Stunden durch, zählte HeatPilot dieselbe Füllung beim ersten Ausschalten noch einmal (21.11., 07:25 und 21:25 Uhr).
 - **Druckverlauf:** Nach einem Update mit neuer Erkennung ist die Liste gleich nach dem Start neu berechnet, nicht erst nach bis zu 5 Minuten.

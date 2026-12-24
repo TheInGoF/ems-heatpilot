@@ -390,3 +390,15 @@ def test_fri_night_plan_respected(tmp_path):
     eng, _, _ = house(tmp_path)
     h = by_hour(pv.preview(eng, ts_of(FRI, 20)))
     assert h["21:00"]["phases"]["Wz"] == "komfort" and h["23:00"]["phases"]["Wz"] == "nacht"  # Fr: Beginn 22:00
+
+
+@pytest.mark.parametrize("mode", ["heatpilot", "beobachten"])
+def test_empty_house_at_night_shows_the_lower_setpoint(tmp_path, mode):
+    """0.80.5: Nacht 17, Abwesenheit 16, niemand zu Hause: nachts 16 °C – in beiden Betriebsarten."""
+    cfg = Config(control_mode=mode, night_temp=17.0, away_temp=16.0)
+    eng, _, _ = house(tmp_path, cfg=cfg, persons=["person.a"])
+    for home, want in ((False, 16.0), (True, 17.0)):
+        _state(eng, home)
+        eng.persons["person.a"].dist_km = None if home else 80.0
+        row = by_hour(pv.preview(eng, ts_of(MON, 22)))["23:00"]
+        assert (row["phases"]["Wz"], row["rooms"]["Wz"]) == ("nacht", want)

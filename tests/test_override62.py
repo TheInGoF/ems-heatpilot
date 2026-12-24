@@ -79,3 +79,15 @@ def test_action_sets_mode():
     app = SimpleNamespace(control=None, eng=SimpleNamespace(control_loop=lp))
     res = asyncio.run(_run(app, {"mode": "nacht"}))
     assert res["ok"] and override.get(lp.store)["mode"] == "nacht"
+
+
+@pytest.mark.parametrize("mode", ["nacht", "abwesend"])
+def test_lowering_never_raises_a_lower_setpoint(mode):
+    """0.80.5: nachts niemand zu Hause – das Soll liegt schon unter dem Wert des Knopfs."""
+    lp = loop()
+    lp.eng.cfg = SimpleNamespace(**({"night_temp": 17.0, "away_temp": 16.0} if mode == "nacht" else
+                                    {"night_temp": 16.0, "away_temp": 18.0}))
+    override.set_mode(lp.store, mode, T0)
+    low = {c: d._replace(setpoint=16.0) for c, d in natural("abwesend" if mode == "nacht" else "nacht").items()}
+    out = override.apply(lp, T0, low, SimpleNamespace(home_count=0), ROOMS)
+    assert [d.setpoint for d in out.values()] == [16.0, 16.0] and out["climate.a"].reason.startswith("nur jetzt")

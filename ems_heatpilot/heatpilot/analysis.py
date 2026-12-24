@@ -182,11 +182,8 @@ def estimate_savings(
             continue
         if t_sim is None:
             t_sim = t_in
-        target = t_in
-        if night:
-            target = min(t_in, night_temp)
-        elif not occupied:
-            target = min(t_in, away_temp)
+        low = night_temp if occupied else min(night_temp, away_temp) if night else away_temp  # wie ``controlloop.desired``
+        target = min(t_in, low) if night or not occupied else t_in
         ra = room_hourly.get(row["ts"], {})
         for r in rooms:
             if ra.get(r) is None:
@@ -197,7 +194,7 @@ def estimate_savings(
         if target < t_in:
             # rechtzeitig vorheizen: Komfort wird in den nächsten L Stunden gebraucht?
             lead_h = lead_hours(t_sim, t_in, t_out)
-            lead_r = room_lead(t_out, ra, dhw, night_temp if night else away_temp)
+            lead_r = room_lead(t_out, ra, dhw, low)
             if lead_r >= 24:
                 target = t_in  # ein Raum käme nicht mehr hoch: hier nicht absenken
                 by_rooms += 1
@@ -217,7 +214,7 @@ def estimate_savings(
             if r_sim[r] is None:
                 continue
             want = ra[r]
-            r_target = min(want, night_temp if night else away_temp) if setback else want
+            r_target = min(want, low) if setback else want
             r_sim[r] = step_room(model, r_sim[r], r_target, t_out, 1.0 - dhw)
             if occupied and not night:
                 checked = True

@@ -730,7 +730,8 @@ Für jeden Raum mit „macht mit“ bestimmt HeatPilot eine Phase und das dazuge
    **gelernten Abstand** (0–1,5 K, anfangs 0,5 K) – die Restwärme des Heizkörpers bringt den Rest. Liegt der Raum
    schon über diesem Soll, aber noch über 0,3 K unter dem Ziel, bekommt er seit 0.74 das Ziel selbst (sonst heizte
    das Thermostat gar nicht); ein Vorheizen mit Boost, eigener Betriebsart oder „nur jetzt“ lehrt nichts. Folgt nach
-   der Nacht Abwesenheit, wird nicht vorgeheizt. Seit 0.37 rechnet die Aufheizzeit mit der
+   der Nacht Abwesenheit, wird nicht vorgeheizt. Ist nachts **niemand zu Hause**, gilt seit 0.80.5 der niedrigere Wert aus
+   Nacht und Abwesenheit (Nacht 17 °C, Abwesenheit 16 °C: 16 °C) – vorher hob der Nachtbeginn ein leeres Haus an. Seit 0.37 rechnet die Aufheizzeit mit der
    Außentemperatur **zum Zielzeitpunkt** (Nachtende, Ankunft, Rückkehr aus dem Urlaub) laut
    Vorhersage – höchstens 90 min daneben –, sonst wie bisher mit der aktuellen: Wird es bis zum Morgen
    kälter, beginnt das Vorheizen früher.
