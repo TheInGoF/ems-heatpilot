@@ -35,7 +35,8 @@ Ventilgeführte Räume, deren Ventil der PID stellt (``_wish``), messen seit 0.7
 dem des Thermostats und fordern nur unter ihm Wärme an (``_readings``, ``_open``) – ein Spalt Ventil über dem Soll
 hält den Kessel nicht an.
 
-Im Auffüllmodus (``fill_mode``, 0.80) entfallen 1.–4.: Heizbetrieb an, Vorlauf-Soll auf der Untergrenze.
+Im Auffüllmodus (``fill_mode``, 0.80) entfallen 1.–4.: Heizbetrieb an, Vorlauf-Soll auf der Untergrenze. Ebenso im leeren
+Haus (``away_run``, 0.81): Dort heizen die Räume nur gemeinsam mit niedrigem Vorlauf, dazwischen bleibt der Kessel aus.
 
 Läuft eine Warmwasser-Ladung oder Sonderladung (``charging``), fasst HeatPilot das Vorlauf-Soll nicht an – der Kessel
 lädt den Speicher über das 3-Wege-Ventil. Schreibt nichts.
@@ -47,7 +48,8 @@ import math
 from dataclasses import dataclass, field
 
 from . import boiler_rule as br
-from . import balance_auto, boiler_power, boiler_stall, fill_mode, floor_limit, guards, preview, room_contacts, room_lead, valve_dry
+from . import (away_run, balance_auto, boiler_power, boiler_stall, fill_mode, floor_limit, guards, preview, room_contacts,
+               room_lead, valve_dry)
 from .dhw_control import special_running
 
 NEW_ROOM_FLOW = 45        # 0.74: Raum ohne Raummodell wartet mit weit offenem Ventil – mindestens so viel Vorlauf
@@ -184,10 +186,14 @@ def _stall_rooms(eng, readings: dict, floors) -> list[tuple]:
             if r.climate in readings and r.climate not in skip]
 
 
-def _without_demand(eng, now_ts: int, row: dict, lo: int, hi: int, bounds, common: dict) -> Target | None:
-    """Ziele, die nicht aus dem Bedarf der Räume kommen: Auffüllmodus, nicht rechenbar, kein Bedarf, Grenze zu tief."""
+def _without_demand(eng, now_ts: int, row: dict, lo: int, hi: int, bounds, common: dict, away=None) -> Target | None:
+    """Ziele, die nicht aus dem Bedarf der Räume kommen: Auffüllmodus, Heizlauf im leeren Haus (``away``), nicht
+    rechenbar, kein Bedarf, Grenze zu tief."""
     if lo <= hi and fill_mode.active(eng, now_ts):  # 0.80: Pumpe an mit niedrigem Vorlauf
         return Target(True, lo, f"{fill_mode.NAME}: Pumpe läuft, Vorlauf-Soll {lo} °C", base=lo, **common)
+    if away is not None and away.heat and lo <= hi:  # 0.81: niedrig, ohne Zuschlag und Boost
+        value = min(max(away.flow, lo), hi)
+        return Target(True, value, away.why, base=value, **common)
     if row["heating"] is None:
         return _off(None, row["why"], **common)
     if row["heating"] is False:
@@ -219,11 +225,13 @@ def compute(eng, now_ts: int, boost: dict | None = None, bounds: tuple | None = 
               "stall": boiler_stall.step(stall, [], now_ts, 0)[0],
               "targets": {r.name: x[2] for r in eng.found.rooms if (x := readings.get(r.climate)) and x[2] is not None}}
     reset = br.boost_step(boost, False, now_ts, 0)
-    opened = _open(eng, readings)
-    if row["heating"] is False and opened and lo <= hi:  # 0.47.2: ein Thermostat fordert jetzt Wärme an
+    opened, away = _open(eng, readings), away_run.demand(eng)
+    if away is not None and not away.heat:  # 0.81: leeres Haus – bis zum nächsten Heizlauf kein Bedarf
+        row = {**row, "heating": False, "idle": True, "why": away.why}
+    elif row["heating"] is False and opened and lo <= hi:  # 0.47.2: ein Thermostat fordert jetzt Wärme an
         row = {**row, "heating": True, "flow": lo, "idle": False,
                "why": f"{', '.join(opened)}: Ventil offen – Thermostat fordert Wärme an"}
-    if (fixed := _without_demand(eng, now_ts, row, lo, hi, bounds, common)) is not None:
+    if (fixed := _without_demand(eng, now_ts, row, lo, hi, bounds, common, away)) is not None:
         return fixed, reset
     base = min(max(int(row["flow"]), lo), hi)
     load, load_text = _load(eng, run, readings, row["t_out"], lo, hi)

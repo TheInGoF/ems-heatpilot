@@ -3,7 +3,7 @@
 Anlass (23.12.2026): Zum Nachfüllen gingen bisher alle Räume von Hand auf 25 °C, damit die Ventile öffnen und
 die Pumpe läuft. Das dauerte und heizte mit hohem Vorlauf. Der Knopf macht jetzt dasselbe direkt, ``DURATION_S`` lang:
 
-* **alle geführten Ventile auf 100 %**, wiederholt bis zur Bestätigung (``valve_pid_control._fill``); auch „von Hand am
+* **alle geführten Ventile auf 100 %**, wiederholt bis zur Bestätigung (``valve_pid_control._fixed``); auch „von Hand am
   Ventil“ und eine Lüftungspause halten das nicht auf,
 * **Heizbetrieb an mit ``boiler_rule.FLOW_MIN`` (35 °C)**, damit die Pumpe läuft (``boiler_flow.compute``) – niedrig, weil
   warmes Wasser den Druck hebt und man sonst zu wenig nachfüllt; nur mit „Kessel über HeatPilot“, sonst sagt die

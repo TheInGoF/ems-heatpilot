@@ -307,7 +307,7 @@ class ControlLoop:
                 heatup.track(st, d.phase, d.setpoint, d.until, temp, ts, vac, hands or bool(st.get("contact_open")))
             desireds[room.climate] = d
             self.rooms[room.climate] = {
-                "managed": bool(room.managed), "phase": d.phase if managing else None,
+                "managed": bool(room.managed), "phase": d.phase if managing else None, "empty": vac or presence.home_count == 0,
                 "lead": room.lead if room_lead.valve_led(room) else "temp",
                 "desired": d.setpoint if managing else None, "reason": d.reason if managing else None,
                 "normal_desired": normal if managing else None,

@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
-from . import boiler_rule, fill_mode, room_contacts, room_measurements
+from . import away_run, boiler_rule, fill_mode, room_contacts, room_measurements
 
 HOUR = 3600
 DAY = HOUR * 24
@@ -108,7 +108,8 @@ def observe(eng, ts, now, sample, rooms):
     prev = state.pop("prev", None)
     state.pop("meter", None)
     bc = eng.boiler_control
-    if not bc or eng.room_ext or sample.get("dhw") or sample.get("vacation") or sample.get("away_long"):
+    if (not bc or eng.room_ext or sample.get("dhw") or sample.get("vacation") or sample.get("away_long")
+            or away_run.demand(eng) is not None):
         return
     view = getattr(bc, "view", {}) or {}
     t = view.get("target")
@@ -148,7 +149,7 @@ def adjust(bc, target, ts):
     eng = bc.eng
     state = getattr(eng, "learning", {}).get("curve", {})
     if (not state.get("bands") or target.t_out is None or bc.paused() or target.charging
-            or fill_mode.active(eng, ts)):
+            or fill_mode.active(eng, ts) or away_run.demand(eng) is not None):
         return target
     cell = state["bands"].get(band(target.t_out), {})
     trim = cell.get("trim", 0)

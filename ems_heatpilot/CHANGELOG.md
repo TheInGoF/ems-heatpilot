@@ -2,6 +2,11 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.81.0
+- **Gemeinsamer Heizlauf im leeren Haus:** Ist niemand da, heizen alle Räume zusammen, statt dass der Kessel taktet. Start, wenn der erste Raum 0,5 K unter dem Soll liegt, Schluss, sobald der Vorlauf 40 °C erreicht hat.
+- **Sparsam:** Das Vorlauf-Soll liegt dabei immer nur 3 K über dem gemessenen Vorlauf, damit der Brenner nicht hochfährt. Ein Raum schließt höchstens 0,5 K über dem Soll.
+- **Sicher:** Kommt jemand heim, fehlt eine Raumtemperatur oder fällt ein Raum mehr als 1 K unter sein Soll, regelt HeatPilot sofort wie gewohnt.
+
 ## 0.80.6
 - **Kein Fehlalarm bei stillem Thermostat:** Ändert sich die Raumtemperatur stundenlang nicht, prüft HeatPilot den genaueren Temperatursensor desselben Thermostats. Meldet er weiter, ist alles in Ordnung. Bisher galt das Thermostat nach 6 Stunden als ausgefallen, HeatPilot öffnete das Ventil auf 40 %, und der Kessel sprang im leeren Haus an.
 - **Erst anstoßen, dann melden:** Schweigt auch der Sensor, sendet HeatPilot denselben Ventilwert noch einmal, um das Thermostat zu wecken. Die Meldung aufs Handy kommt nur, wenn das nichts bringt.

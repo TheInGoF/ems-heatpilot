@@ -2038,6 +2038,27 @@ In Home Assistant steht die Rechnung im Attribut `valve_calculation` des HeatPil
   −0,03 K/h). Ein einzelner Back- oder Sonnentag reicht nicht. Bei sehr kleinen Heizkörpern ist ein leicht undichtes
   Ventil an der Temperatur kaum zu sehen – gemeldet werden nur deutliche Fälle.
 
+### Gemeinsamer Heizlauf im leeren Haus (seit 0.81)
+
+Ist niemand zu Hause, braucht das Haus nach dem Auskühlen nur noch wenig Wärme – oft weit weniger, als der Kessel
+mindestens abgibt. Öffnen die Räume einzeln, geht der Brenner nach wenigen Minuten wieder aus (Takten). Deshalb heizen
+die Räume dann nur noch gemeinsam:
+
+1. **Warten:** Alle Ventile sind zu, der Kessel heizt nicht – bis der erste Raum **0,5 K unter seinem Soll** liegt.
+2. **Öffnen:** Alle Räume, die weniger als 0,5 K über dem Soll liegen, öffnen ganz. Der Kessel wartet auf die Ventile.
+3. **Heizen:** Endwert ist ein niedriger Vorlauf von **40 °C** (unter 0 °C außen 1 K mehr je Grad, höchstens 50 °C und
+   nie über deiner Obergrenze). Das Vorlauf-Soll liegt dabei immer nur 3 K über dem gemessenen Vorlauf und steigt mit
+   ihm, mindestens 35 °C. So hat der Kessel keinen Grund, die Leistung zu steigern. Hat der Vorlauf den Endwert erreicht,
+   ist Schluss. Ein Raum, der warm genug ist, schließt schon vorher, ein schneller Raum etwas früher.
+4. **Restwärme:** Die Ventile bleiben noch 10 min offen. Bis zum nächsten Heizlauf vergehen mindestens 30 min.
+
+Der Raum pendelt damit um sein Soll, statt dass der Kessel ihn mit vielen kurzen Läufen genau hält. Jeder Heizlauf steht
+im Anlagen-Protokoll („Heizlauf fertig nach 14 min – Vorlauf 40 °C erreicht“).
+
+**Die gewohnte Regelung übernimmt sofort**, wenn jemand kommt oder vorgeheizt wird, ein Raum oder Ventil von Hand gestellt
+ist, eine Raumtemperatur fehlt oder ein Raum mehr als 1 K unter sein Soll fällt. Voraussetzungen: „HeatPilot steuert“,
+„Kessel über HeatPilot“ und direkt geführte Ventile in allen Räumen, die mitmachen.
+
 ## Räume wechseln (z. B. Tado-Cloud → HomeKit)
 
 Ab 0.78 bleiben Messwerte und Modelle beim Raum. Für den normalen Wechsel folge der

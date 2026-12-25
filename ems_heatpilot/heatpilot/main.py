@@ -19,7 +19,7 @@ from . import boiler_period, disinfect_entity, disinfect_rule, floor_limit, hous
 from . import card_bridge, fixed_rooms, room_ids, room_switch, valve_device  # 0.44: feste Raumkennung, Thermostatwechsel; 0.56: Karten
 from . import live_log  # 0.50: Entscheidung von Weg B ins 30-s-Protokoll
 from . import room_heating, sensor_gone, valve_learn  # 0.45: Heizleistung vom alten Thermostat; 0.45.1
-from . import batteries, fill_mode, heat_stop, room_contacts, room_measurements, valve_leak  # 0.70: Ventil schließt nicht; 0.77: Heizsperre
+from . import away_run, batteries, fill_mode, heat_stop, room_contacts, room_measurements, valve_leak  # 0.70: Ventil schließt nicht; 0.77: Heizsperre
 from .app_jobs import JobsMixin
 from .backfill import run_backfill
 from .boiler_control import BoilerControl
@@ -411,6 +411,7 @@ async def health_step(app: App, now: float | None = None) -> None:
         health.step(now)
         heat_stop.step(eng, now)  # 0.77: „Heizen abschalten“ an – Protokoll und Meldung
         fill_mode.step(eng, now)  # 0.80: Auffüllmodus nach 30 min beenden
+        away_run.step(eng, now)  # 0.81: gemeinsamer Heizlauf im leeren Haus
         await send_notes(app, eng)
 
 

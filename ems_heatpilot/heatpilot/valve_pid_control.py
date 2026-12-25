@@ -22,8 +22,9 @@ Die Soll-Schiene fasst solche Räume nicht an (``controlloop`` überspringt sie)
 bisher – das gestellte Prozent kommt als Ventilwert in ``room_samples`` an (``engine_sample``). Ein PID pro Raum,
 Schreibzustand je Ventil (``valve_command``) und der Abgleich (``bal``) im kv ``valve_pid.state``.
 
-Während des Auffüllmodus (``fill_mode``, seit 0.80) stehen alle Ventile auf 100 %, der PID ruht. ``step_now`` stellt
-gleich nach einem Knopf, statt auf den nächsten 30-s-Takt zu warten.
+Während des Auffüllmodus (``fill_mode``, seit 0.80) stehen alle Ventile auf 100 %, der PID ruht. Ebenso ruht er im leeren
+Haus (``away_run``, seit 0.81): Dort sind die Ventile zu und öffnen nur gemeinsam zum Heizlauf (``_fixed``). ``step_now``
+stellt gleich nach einem Knopf, statt auf den nächsten 30-s-Takt zu warten.
 """
 
 from __future__ import annotations
@@ -32,8 +33,8 @@ import json
 import logging
 import time
 
-from . import (balance_auto, fill_mode, guards, room_contacts, room_lead, room_learning, room_measurements, room_modes,
-               valve_pid, valve_range)
+from . import (away_run, balance_auto, fill_mode, guards, room_contacts, room_lead, room_learning, room_measurements,
+               room_modes, valve_pid, valve_range)
 from . import valve_command as vc
 from .values import num
 
@@ -111,11 +112,15 @@ class ValvePidControl:
         for room in rooms:
             st = rst.setdefault(room.climate, {})
             if filling:
-                self._fill(room, st, ts)
+                self._fixed(room, st, ts, 100, fill_mode.NAME, force=True)
+                continue
+            if (fixed := away_run.opening(self.eng, room)) is not None:
+                self._remember(st, (self.eng.room_reading(room) or (None, None))[1], ts)
+                self._fixed(room, st, ts, *fixed)
             else:
                 self._step_room(room, st, ts, loop, paused, managing, flow, t_out, obs)
-                if managing and not paused:
-                    self._nudge(room, st, ts)
+            if managing and not paused:
+                self._nudge(room, st, ts)
         bal = self.state.setdefault("bal", {})
         balance_auto.observe(bal, obs, ts)
         if ts - int(bal.get("range_ts") or 0) >= RANGE_EVERY_S:  # 0.70
@@ -232,28 +237,33 @@ class ValvePidControl:
         for valve, saved, current in valves:
             self._plan_valve(valve, saved, current, ts, target, stopping, close, prefix, temp, sp, info)
 
-    def _fill(self, room, st: dict, ts: int) -> None:
-        """Auffüllmodus (0.80): jedes Ventil auf 100 % und bis zur Bestätigung wiederholen. Der PID ruht – der
-        I-Anteil sammelt nichts an, und das Lernen des Abgleichs bekommt diese Zeit nicht zu sehen."""
+    def _fixed(self, room, st: dict, ts: int, value: int, name: str, force: bool = False) -> None:
+        """Feste Öffnung für alle Ventile eines Raums, wiederholt bis zur Bestätigung: Auffüllmodus (``force`` – auch gegen
+        eine Hand am Ventil) und Heizlauf im leeren Haus (0.81). Der PID ruht – der I-Anteil sammelt nichts an, und das
+        Lernen des Abgleichs bekommt diese Zeit nicht zu sehen."""
         st.get("pid", {}).pop("ts", None)
-        st.update(want=100, cap=100.0, why="Auffüllmodus · Ziel 100 %")
+        st.update(want=value, cap=100.0, why=f"{name} · Ziel {value} %")
         for valve, saved in vc.valves(room, st):
-            current = self.current(valve)
-            for key in ("hold_until", "contact_close", "blind"):
+            current, auto = self.current(valve), self._manual_off(valve)
+            for key in ("contact_close", "blind", *(("hold_until",) if force else ())):
                 saved.pop(key, None)
-            if vc.manual_due(saved, "off" if self._manual_off(valve) else None, ts):
+            if vc.manual_due(saved, "off" if auto else None, ts):
                 self.manual.append((valve, saved, self._switch(valve)))
+            if not force and not auto:
+                self._watch(valve, saved, current, ts)
             self._verify(valve, saved, current, ts)
-            chk = saved.get("check")
+            chk, last = saved.get("check"), (saved.get("last") or {}).get("value")
             if current is None:
                 saved["why"] = "Ventilstellung nicht verfügbar"
-            elif chk and chk["value"] == 100 and ts < chk["due"]:
-                saved["why"] = "Auffüllmodus · " + self._waiting(chk)
-            elif chk or not vc.near(current, 100):
-                saved["why"] = f"Auffüllmodus · {current:.0f} → 100 %"
-                self.pending.append((valve, saved, 100, "Auffüllmodus"))
+            elif ts < vc.hold(saved):
+                saved["why"] = "von Hand am Ventil – HeatPilot wartet"
+            elif chk and chk["value"] == value and ts < chk["due"]:
+                saved["why"] = f"{name} · " + self._waiting(chk)
+            elif chk or not vc.near(current, value) or (last != value and abs(current - value) > 1):
+                saved["why"] = f"{name} · {current:.0f} → {value} %"
+                self.pending.append((valve, saved, value, name))
             else:
-                saved["why"] = "Auffüllmodus · Ventil offen"
+                saved["why"] = f"{name} · Ventil {'offen' if value else 'zu'}"
 
     @staticmethod
     def _waiting(chk: dict) -> str:
