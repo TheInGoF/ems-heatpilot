@@ -2,6 +2,9 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.82.1
+- **Warmwasser im leeren Haus:** Macht der Kessel aus 15 °C von selbst 30 °C, bleibt es jetzt dabei. Bisher stellte HeatPilot das Soll danach wieder auf 35 °C. Mit 30 °C lädt der Kessel erst, wenn der Speicher unter 25 °C fällt.
+
 ## 0.82.0
 - **Warmwasser im leeren Haus:** Ist niemand da, kühlt der Speicher ganz aus, statt auf 30–35 °C gehalten zu werden. Vor der Ankunft heizt HeatPilot rechtzeitig wieder auf.
 - **Desinfektion:** Ist das Haus seit mindestens 24 h leer oder Urlaub, fällt der Termin aus. HeatPilot holt ihn bei der Rückkehr nach und schickt dazu eine Mitteilung, weil das Wasser dann bis 70 °C heiß wird.

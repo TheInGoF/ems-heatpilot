@@ -38,32 +38,42 @@ def model(rate=20.0):
 # ------------------------------------------------------------------ Speicher auskühlen
 @pytest.mark.parametrize("vacation,why", [(False, AWAY), (True, VACATION)])
 def test_tank_cools_down_in_the_empty_house(vacation, why):
-    r = rec(model(), NOW, False, None, CFG, hyst=-5, vacation=vacation, low=True)
+    r = rec(model(), NOW, False, None, CFG, hyst=-5, vacation=vacation, low=LOW_C)
     assert (r["target"], r["hold"], r["drop"], r["away"]) == (15, 10.0, True, True)
     assert r["reason"] == f"{why} – Speicher darf bis 10 °C fallen"
-    r = rec(model(), NOW, False, None, CFG, hyst=-5, vacation=vacation)  # Kessel lässt es nicht zu: Minimum
+    r = rec(model(), NOW, False, None, CFG, hyst=-5, vacation=vacation)  # ohne Entität: Minimum
     assert (r["target"], r["hold"]) == (35, 30.0)
 
 
 def test_night_and_people_at_home_keep_the_minimum():
     cfg = Config(dhw_min_temp=30, dhw_comfort_temp=50, dhw_max_temp=55, night_start="22:00", night_end="06:00")
-    night = rec(model(), NOW.replace(hour=23), True, None, cfg, hyst=-5, temp=45, low=True)
+    night = rec(model(), NOW.replace(hour=23), True, None, cfg, hyst=-5, temp=45, low=LOW_C)
     assert night["target"] in (35, 50) and night["target"] != LOW_C and not night["away"]
-    assert rec(model(), NOW, True, None, CFG, hyst=-5, low=True)["target"] >= 50
+    assert rec(model(), NOW, True, None, CFG, hyst=-5, low=LOW_C)["target"] >= 50
 
 
 def test_cold_tank_starts_earlier_before_the_arrival():
     def target(hours, **kw):
-        return rec(model(), NOW, False, NOW + timedelta(hours=hours), CFG, hyst=-5, low=True, **kw)["target"]
+        return rec(model(), NOW, False, NOW + timedelta(hours=hours), CFG, hyst=-5, low=LOW_C, **kw)["target"]
     assert (target(1.6), target(1.4)) == (15, 50)                       # ab 30 °C: 1 h + 0,5 h Puffer
     assert (target(2.2, cold=18.0), target(2.0, cold=18.0)) == (15, 50)  # ab 18 °C: 1,6 h + 0,5 h
     late = {"cold": 18.0, "owed": True, "disinfect_h": 2.6}             # und bis 70 °C, wenn sie nachzuholen ist
     assert (target(3.2, **late), target(3.0, **late)) == (15, 50)
 
 
+@pytest.mark.parametrize("low,target", [(30, 30), (30.4, 31), (20, 30), (33, 33), (45, 35), (None, 35), (LOW_C, 15)])
+def test_lowest_value_of_the_boiler_counts(low, target):
+    """0.82.1: nie unter dem Minimum, nie über Minimum + Hysterese."""
+    r = rec(model(), NOW, False, None, CFG, hyst=-5, low=low)
+    assert (r["target"], r["hold"], r["away"]) == (target, target - 5, True)
+    night = rec(model(), NOW.replace(hour=23), True, None, CFG, hyst=-5, temp=45, low=low)
+    assert night["target"] >= 35  # jemand da: wie bisher
+
+
 def test_unknown_arrival_never_keeps_the_cold_setpoint():
-    kw = {"hyst": -5, "unknown_from": NOW, "low": True}
-    assert rec(model(), NOW, False, None, CFG, current_set=15, **kw)["target"] == 35
+    kw = {"hyst": -5, "unknown_from": NOW, "low": LOW_C}
+    for cold in (15, 30):
+        assert rec(model(), NOW, False, None, CFG, current_set=cold, **kw)["target"] == 35
     assert rec(model(), NOW, False, None, CFG, current_set=50, **kw)["target"] == 50
 
 
@@ -90,25 +100,41 @@ def tank(tmp_path, lowest=0):
 def test_boiler_accepts_the_low_setpoint(tmp_path):
     eng, ha, dc = tank(tmp_path)
     t = int(time.time())
-    assert dhw_away.low_ok(eng, t)
+    assert dhw_away.low_set(eng, t) == LOW_C
     assert w38.step(eng, dc, t, 15) and ha.writes()[-1]["service_data"] == {"value": 15}
     w38.boiler(eng, 15)
     assert dc.verify(t + 61) and dc.state["last_check"]["ok"]
-    assert dhw_away.low_ok(eng, t + 61) and "low_refused" not in dc.state
+    assert dhw_away.low_set(eng, t + 61) == LOW_C and "low_floor" not in dc.state
     assert w38.step(eng, dc, t + 400, 50) and ha.writes()[-1]["service_data"] == {"value": 50}  # Rückkehr
 
 
-def test_boiler_refuses_the_low_setpoint_without_alarm(tmp_path):
+def test_boiler_makes_30_of_it_and_that_stays(tmp_path):
+    """25.12.2026, 09:45: 15 °C geschrieben, Kessel zeigt 30 °C – 0.82.0 stellte fünf Minuten später wieder 35 °C ein."""
     eng, ha, dc = tank(tmp_path)
     t = int(time.time())
     w38.step(eng, dc, t, 15)
     w38.boiler(eng, 30)                     # Kessel begrenzt von selbst
     assert dc.verify(t + 61)
-    assert dc.state["low_refused"] == t + 61 and not dc.state.get("fails") and not dc.paused()
+    assert dc.state["low_floor"] == {"ts": t + 61, "value": 30.0} and not dc.state.get("fails") and not dc.paused()
     asyncio.run(eng.notifier.flush())
     assert not ha.notes() and not eng.notifier.open_keys()
-    assert not dhw_away.low_ok(eng, t + 6 * DAY) and dhw_away.low_ok(eng, t + 8 * DAY)
-    assert w38.step(eng, dc, t + 400, 35)   # bis dahin das Minimum
+    assert dhw_away.low_set(eng, t + 6 * DAY) == 30 and dhw_away.low_set(eng, t + 8 * DAY) == LOW_C
+    n = len(ha.writes())
+    for i in range(1, 20):
+        target = rec(model(), NOW, False, None, CFG, hyst=-5, low=dhw_away.low_set(eng, t + i * 300))["target"]
+        assert target == 30 and not w38.step(eng, dc, t + i * 300, target)
+    assert len(ha.writes()) == n and not dc.state.get("foreign") and "30 °C seit" in dc.status_text(t + 6000)
+    assert w38.step(eng, dc, t + 7000, 50)  # Rückkehr
+
+
+def test_boiler_that_ignores_the_low_setpoint_gets_the_usual_one(tmp_path):
+    eng, ha, dc = tank(tmp_path)
+    t = int(time.time())
+    w38.boiler(eng, 50)
+    assert w38.step(eng, dc, t, 15)
+    assert dc.verify(t + 61) and dhw_away.low_set(eng, t + 61) == 50  # zeigt weiter 50 °C
+    assert rec(model(), NOW, False, None, CFG, hyst=-5, low=50)["target"] == 35
+    assert w38.step(eng, dc, t + 400, 35) and ha.writes()[-1]["service_data"] == {"value": 35}
 
 
 def test_boiler_that_drops_the_low_setpoint_later_is_no_foreign_writer(tmp_path):
@@ -120,7 +146,7 @@ def test_boiler_that_drops_the_low_setpoint_later_is_no_foreign_writer(tmp_path)
     w38.step(eng, dc, t + 400, 15)
     w38.boiler(eng, 40)
     w38.step(eng, dc, t + 700, 15)
-    assert dc.state["low_refused"] == t + 700 and not dc.state.get("foreign")
+    assert dc.state["low_floor"] == {"ts": t + 700, "value": 40.0} and not dc.state.get("foreign")
     w38.boiler(eng, 45)                     # danach zählt eine fremde Änderung wieder
     dc.state.pop("check", None)
     w38.step(eng, dc, t + 730, 35)
@@ -129,11 +155,11 @@ def test_boiler_that_drops_the_low_setpoint_later_is_no_foreign_writer(tmp_path)
 
 def test_low_setpoint_needs_an_entity_that_allows_it(tmp_path):
     eng, _, dc = tank(tmp_path, lowest=30)
-    assert not dhw_away.low_ok(eng, time.time())
+    assert dhw_away.low_set(eng, time.time()) == 30
     eng.states[w38.ENT]["attributes"].pop("min")
-    assert dhw_away.low_ok(eng, time.time())
+    assert dhw_away.low_set(eng, time.time()) == LOW_C
     dc.entity_id = None
-    assert not dhw_away.low_ok(eng, time.time())
+    assert dhw_away.low_set(eng, time.time()) is None
 
 
 def test_engine_and_status_use_it(tmp_path):

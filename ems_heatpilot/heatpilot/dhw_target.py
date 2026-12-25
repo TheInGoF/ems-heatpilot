@@ -10,7 +10,7 @@ aufgerundet, höchstens das Maximum. Meldet der Kessel keine Hysterese, gilt ``H
 Zustände (wie eine übliche Automation: fallen lassen, wenn niemand Wasser braucht):
 
 * Urlaub bzw. niemand zu Hause und die Ankunft weiter weg als Aufheizdauer + ``BUFFER_H`` → der Speicher kühlt aus
-  (Soll ``LOW_C``, seit 0.82, siehe ``dhw_away``); lässt der Kessel das nicht zu, gilt das Minimum
+  (Soll ``LOW_C``, seit 0.82, siehe ``dhw_away``); nimmt der Kessel das nicht an, gilt sein kleinster Wert
   (Ankunft unbekannt, weil die Gewohnheit noch lernt: das heutige Soll bleibt, mindestens das für das Minimum),
 * Nacht laut Nachtplan (eingestellt bzw. gelernt, ``Config.is_night_at``) → Minimum, bis die Ladung gerade noch
   ``HEAT_GAP_H`` vor dem frühesten Heizstart der Räume fertig wird (``heat_start``, seit 0.68; ohne Heizstart vor
@@ -110,6 +110,15 @@ def _drop(now, someone_home, next_arrival, cfg, horizon: float, unknown_from, va
     return None
 
 
+def _drop_set(low: float | None, h: float, cfg) -> int:
+    """Soll zum Fallenlassen: Minimum + Hysterese; im leeren Haus (``low`` aus ``dhw_away.low_set``) ``LOW_C`` oder der
+    kleinste Wert des Kessels – der nie unter dem Minimum und nie über Minimum + Hysterese."""
+    usual = setpoint(cfg.dhw_min_temp, h, cfg)
+    if low is None or low == LOW_C:
+        return usual if low is None else LOW_C
+    return min(max(math.ceil(low), math.ceil(cfg.dhw_min_temp)), usual)
+
+
 def _base_why(now, someone_home, cfg) -> str:
     if someone_home is False:
         return "vor der Ankunft aufheizen"
@@ -147,7 +156,7 @@ def _out(target: int, h: float, assumed: bool, why: str, drop: bool, *, expects:
 def recommend(model, now: datetime, someone_home: bool | None, next_arrival: datetime | None, cfg, *,
               unknown_from: datetime | None = None, current_set: float | None = None,
               disinfect_h: float | None = None, hyst=None, vacation: bool = False, temp: float | None = None,
-              heat_start: datetime | None = None, low: bool = False, owed: bool = False,
+              heat_start: datetime | None = None, low: float | None = None, owed: bool = False,
               cold: float | None = None) -> dict:
     """Empfohlenes Warmwasser-Soll jetzt (``target``) und die Temperatur, über der der Speicher bleibt (``hold``).
 
@@ -155,7 +164,7 @@ def recommend(model, now: datetime, someone_home: bool | None, next_arrival: dat
     ``unknown_from``/``current_set``: Ist offen, ob jemand heimkommt, bleibt das heutige Soll.
     ``disinfect_h``: Ladedauer der Desinfektion zum Termin (``dhw_disinfect.ready_hours``).
     ``temp``/``heat_start`` (0.68): Speichertemperatur jetzt und frühester Heizstart – nachts fertig kurz davor.
-    ``low``/``owed``/``cold`` (0.82, ``dhw_away.options``): im leeren Haus auskühlen lassen, Desinfektion vor der
+    ``low``/``owed``/``cold`` (0.82, ``dhw_away.options``): kleinstes Soll im leeren Haus, Desinfektion vor der
     Ankunft nachholen, Temperatur des Speichers unter dem Minimum.
     """
     h, assumed = hysteresis(hyst)
@@ -168,11 +177,11 @@ def recommend(model, now: datetime, someone_home: bool | None, next_arrival: dat
     drop = _drop(now, someone_home, next_arrival, cfg, horizon, unknown_from, vacation, charge_h, heat_start)
     if drop == OPEN:
         keep = round(current_set) if current_set is not None else capped(cfg.dhw_comfort_temp, cfg)
-        keep = setpoint(cfg.dhw_min_temp, h, cfg) if keep == LOW_C else keep
+        keep = max(keep, setpoint(cfg.dhw_min_temp, h, cfg))
         return _out(keep, h, assumed, "Ankunft unbekannt (Gewohnheit lernt noch), Soll bleibt", False, away=True)
     if drop:
         away = drop in (AWAY, VACATION)
-        return _out(LOW_C if away and low else setpoint(cfg.dhw_min_temp, h, cfg), h, assumed, drop, True, away=away)
+        return _out(_drop_set(low if away else None, h, cfg), h, assumed, drop, True, away=away)
     # Zapfungen mindestens die nächste Stunde voraus sehen (wie bis 0.46.1, als der Puffer 1 h war) – sonst kennt
     # die Empfehlung um 6:55 die Dusche um 7:00 nicht, wenn der Speicher schnell lädt
     draw, chance, big = _draws(model, now, cfg, max(horizon, DRAW_AHEAD_H), disinfect_h)

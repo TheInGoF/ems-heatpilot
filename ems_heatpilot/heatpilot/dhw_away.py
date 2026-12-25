@@ -3,10 +3,10 @@
 Ist niemand zu Hause und keine Ankunft in Sicht, braucht niemand warmes Wasser. Bis 0.81 hielt der Kessel den Speicher
 trotzdem über dem Minimum (rund 1,4 kWh am Tag) und desinfizierte ihn jede Woche (6–9 kWh). Seit 0.82:
 
-* **Auskühlen** (``low_ok``): Das Soll geht auf ``dhw_rule.LOW_C`` statt auf Minimum + Hysterese – der Kessel lädt dann
+* **Auskühlen** (``low_set``): Das Soll geht auf ``dhw_rule.LOW_C`` statt auf Minimum + Hysterese – der Kessel lädt dann
   praktisch nie, nur als Frostschutz. Rechtzeitig vor der Ankunft gilt wieder Komfort (``dhw_target``); ein kalter
-  Speicher beginnt entsprechend früher (``cold``). Bedingung: Die Entität lässt den Wert zu, und der Kessel hat ihn in
-  den letzten ``LOW_RETRY_S`` nicht abgelehnt (``DhwControl`` prüft jeden Schreibvorgang) – sonst gilt das Minimum.
+  Speicher beginnt entsprechend früher (``cold``). Macht der Kessel aus dem Wert einen höheren (30 °C am 25.12.2026),
+  ist das sein kleinster: Er gilt dann im leeren Haus (0.82.1, ``low_floor``), nach ``LOW_RETRY_S`` ein neuer Versuch.
 * **Desinfektion aussetzen** (``postpones``): Ist das Haus zum Termin seit mindestens ``EMPTY_S`` leer oder Urlaub,
   schaltet ``DisinfectControl`` nicht ein, sondern merkt den Termin vor (``owed``). Nachgeholt wird er, sobald Warmwasser
   wieder gebraucht wird: vor einer erkannten Ankunft oder wenn jemand da ist. Bei kurzer Abwesenheit bleibt der Termin.
@@ -21,20 +21,22 @@ from .dhw_target import VACATION
 from .values import num
 
 EMPTY_S = 24 * 3600         # so lange muss das Haus leer sein, bis ein Desinfektionstermin ausfällt (Urlaub: sofort)
-LOW_RETRY_S = 7 * 86400     # lehnt der Kessel das tiefe Soll ab, so lange nicht wieder versuchen
+LOW_RETRY_S = 7 * 86400     # nimmt der Kessel ``LOW_C`` nicht an, so lange gilt sein kleinster Wert
 WAITS = "niemand zu Hause – HeatPilot holt sie nach, sobald jemand kommt"
 PAUSED = "im leeren Haus ausgesetzt, wird bei der Rückkehr nachgeholt"
 
 
-def low_ok(eng, now: float) -> bool:
-    """Darf das Speicher-Soll im leeren Haus auf ``LOW_C``? Nicht ohne Entität, nicht unter deren Mindestwert und nicht,
-    solange eine Ablehnung durch den Kessel gilt."""
+def low_set(eng, now: float) -> float | None:
+    """Kleinstes Speicher-Soll fürs leere Haus: ``LOW_C``, sonst der Mindestwert der Entität bzw. der Wert, den der
+    Kessel zuletzt daraus gemacht hat (``low_floor``). None ohne Entität: Es gilt das Minimum."""
     ctl = getattr(eng, "dhw_control", None)
     if ctl is None or not ctl.entity_id:
-        return False
+        return None
     low = num(((eng.states.get(ctl.entity_id) or {}).get("attributes") or {}).get("min"))
-    refused = ctl.state.get("low_refused")
-    return (low is None or low <= LOW_C) and not (refused is not None and 0 <= now - refused < LOW_RETRY_S)
+    floor = ctl.state.get("low_floor")
+    if floor and 0 <= now - floor["ts"] < LOW_RETRY_S:
+        return floor["value"]
+    return LOW_C if low is None else max(low, LOW_C)
 
 
 def owed(eng) -> dict | None:
@@ -43,10 +45,10 @@ def owed(eng) -> dict | None:
 
 
 def options(eng, now: float) -> dict:
-    """Angaben für ``dhw_target.recommend`` (Takt und Vorschau): Auskühlen erlaubt, Desinfektion nachzuholen,
+    """Angaben für ``dhw_target.recommend`` (Takt und Vorschau): kleinstes Soll, Desinfektion nachzuholen,
     Speichertemperatur, wenn er unter das Minimum ausgekühlt ist."""
     tank = num(eng._boiler("dhw_temp"))
-    return {"low": low_ok(eng, now), "owed": owed(eng) is not None,
+    return {"low": low_set(eng, now), "owed": owed(eng) is not None,
             "cold": tank if tank is not None and tank < eng.cfg.dhw_min_temp else None}
 
 

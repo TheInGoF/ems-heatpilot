@@ -2599,7 +2599,7 @@ rechnet HeatPilot mit 5 K und sagt das im Grund („Hysterese 5 K angenommen“)
 
 - **Urlaub** bzw. **niemand zu Hause** und die nächste Ankunft weiter weg als die Aufheizdauer → der Speicher
   **kühlt aus** (seit 0.82, siehe [Warmwasser im leeren Haus](#warmwasser-im-leeren-haus-seit-082)); nimmt der Kessel
-  das nicht an, gilt das Minimum („Urlaub – Speicher darf bis … °C fallen“). Ist die Ankunft unbekannt, weil die
+  das nicht an, gilt sein kleinster Wert („Urlaub – Speicher darf bis … °C fallen“). Ist die Ankunft unbekannt, weil die
   Gewohnheit noch lernt, bleibt das heutige Soll
 - **Nacht** laut Nachtplan (eingestellt bzw. gelernt) → Minimum („Nacht – Speicher darf bis … °C fallen“), bis die
   Ladung gerade noch **5 min vor dem frühesten Heizstart der Räume** fertig wird (seit 0.68; ohne Heizstart vor dem
@@ -2650,9 +2650,10 @@ Ist niemand zu Hause und keine Ankunft in Sicht, braucht niemand warmes Wasser:
   Es holt sie nach, sobald wieder Warmwasser gebraucht wird, und schickt dazu eine Mitteilung: **Das Wasser wird dann
   außer der Reihe bis 70 °C heiß.** Warte nach längerer Abwesenheit mit dem Duschen, bis sie fertig ist. Bei kurzer
   Abwesenheit bleibt der Termin.
-- **Nimmt der Kessel 15 °C nicht an** (Prüfung 60 s nach dem Schreiben), ist das kein Fehler: HeatPilot vermerkt es im
-  Protokoll und lässt es 7 Tage lang beim Minimum. Dasselbe gilt, wenn die Entität in Home Assistant keinen so
-  tiefen Wert zulässt.
+- **Nimmt der Kessel 15 °C nicht an** (Prüfung 60 s nach dem Schreiben), ist das kein Fehler: Viele Kessel machen daraus
+  30 °C. Seit 0.82.1 bleibt es dann bei diesem Wert, und der Kessel lädt erst unter 25 °C (Hysterese 5 K). HeatPilot
+  vermerkt es im Protokoll und versucht die 15 °C nach 7 Tagen noch einmal. Der Wert liegt nie unter deinem Minimum und nie
+  über Minimum + Hysterese. Lässt die Entität in Home Assistant keine 15 °C zu, gilt ihr kleinster Wert.
 
 Fällt HeatPilot aus, während das Haus leer ist, bleibt das tiefe Soll am Kessel stehen. Dann stellst du das
 Warmwasser-Soll von Hand wieder hoch.
