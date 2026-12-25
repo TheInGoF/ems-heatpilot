@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.83.0
+- **Spülphase nach langer Abwesenheit:** Ist die nachgeholte Desinfektion fertig, schickt HeatPilot „jetzt die Leitungen spülen“. In den nächsten 3 Stunden heizt der Kessel einmal sofort wieder auf 70 °C, wenn der Speicher beim Spülen oder Baden unter 60 °C fällt.
+- **Desinfektion erst, wenn jemand da ist:** Auf der Heimfahrt heizt der Kessel nur die Räume und das Warmwasser auf Komfort. Bisher konnte die nachgeholte Desinfektion schon vor der Ankunft starten.
+- **Behoben:** Die Mitteilung zur nachgeholten Desinfektion nannte 70 °C. Der Kessel heizt aber etwas weiter, jetzt steht dort „bis etwa 76 °C“.
+
 ## 0.82.1
 - **Warmwasser im leeren Haus:** Macht der Kessel aus 15 °C von selbst 30 °C, bleibt es jetzt dabei. Bisher stellte HeatPilot das Soll danach wieder auf 35 °C. Mit 30 °C lädt der Kessel erst, wenn der Speicher unter 25 °C fällt.
 

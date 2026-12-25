@@ -17,8 +17,9 @@ Je Schritt (30-s-Takt von ``main.disinfect_step``: ``plan``, danach ``apply``):
 2. **Verpasst** (``disinfect_rule.missed``): Lief HeatPilot länger als 12 h nach dem Termin nicht bzw. war es so lange
    gesperrt: Meldung „Desinfektion … verpasst“, dann gilt der nächste Termin.
 3. **Leeres Haus** (seit 0.82, ``dhw_away``): Ist niemand da und keine Ankunft in Sicht, wird ein fälliger Termin
-   ausgesetzt und vorgemerkt (``owed``). Sobald wieder Warmwasser gebraucht wird, holt HeatPilot ihn nach – mit
+   ausgesetzt und vorgemerkt (``owed``). Sobald jemand da und wach ist, holt HeatPilot ihn nach – mit
    Mitteilung, weil das Wasser dann außer der Reihe heiß wird. Lief inzwischen eine Desinfektion, entfällt das.
+   Danach folgt die Spülphase für die Leitungen (seit 0.83, ``disinfect_flush``).
 4. **Beobachten** vom Einschalten an: Erreicht der Speicher die Desinfektionstemperatur − 3 K, ist sie gelungen (lag
    er schon beim Einschalten darüber, erst die volle Temperatur); sonst nach Ladedauer laut Modell + 60 min ein
    Fehlschlag mit Meldung (``K_FAIL``, Problem-Sensor). Der nächste Erfolg meldet „wieder in Ordnung“. Scheitert schon
@@ -39,7 +40,7 @@ import logging
 import time
 from datetime import datetime
 
-from . import dhw_away
+from . import dhw_away, disinfect_flush
 from . import disinfect_rule as rule
 from .config import WEEKDAYS
 from .dhw_rule import EMS_FRESH_S, _c
@@ -80,7 +81,7 @@ class DisinfectControl(DisinfectStatus):
         self.store = eng.store
         self.entity_id, self.entity_source = entity
         self.state: dict = carry.state if carry is not None else dict(self.store.get(KV) or {})
-        self.pending: str | None = None  # Kennung des Termins, der eingeschaltet werden soll
+        self.pending: str | None = None  # Kennung des Termins (bzw. ``disinfect_flush.PENDING``) zum Einschalten
         self.planned_ts: int | None = None
         self.stopped = False
         self._saved: str | None = None
@@ -128,6 +129,7 @@ class DisinfectControl(DisinfectStatus):
         else:
             for key in ("waiting", "owed"):
                 st.pop(key, None)
+        disinfect_flush.step(self, ts)
         self._settle(ts)
         self._save()
 
@@ -212,7 +214,7 @@ class DisinfectControl(DisinfectStatus):
                   "Hause" if dry else f"Desinfektion {lab} ausgesetzt – {dhw_away.WAITS}")
 
     def _catch_up(self, ts: int) -> None:
-        """Ausgesetzten Termin nachholen, sobald wieder Warmwasser gebraucht wird."""
+        """Ausgesetzten Termin nachholen, sobald jemand da und wach ist (``dhw_away.needed``)."""
         st, owed = self.state, self.state.get("owed")
         ran = (st.get("on") or {}).get("ts")
         if owed and (rule.regulator_does_it(self.eng) or (ran is not None and ran > owed["since"])):
@@ -293,6 +295,7 @@ class DisinfectControl(DisinfectStatus):
         st.pop("run", None)
         peak = None if run.get("peak") is None else round(run["peak"], 1)
         if ok:
+            disinfect_flush.begin(self, ts, run)
             self._log(ts, ACT_DONE, peak, f"Desinfektion {lab} gelungen – {text}")
             if self.notifier is not None:
                 for key in (K_FAIL, K_MISSED):
@@ -313,7 +316,10 @@ class DisinfectControl(DisinfectStatus):
         if self.stopped or self.control is None or self.mode != "heatpilot":
             log.info("Desinfektion: Einschalten verworfen – Schalter, Termin oder Neuaufbau")
             return False
-        return await self._switch_on(self.planned_ts or int(time.time()), due_key)
+        ts = self.planned_ts or int(time.time())
+        if due_key == disinfect_flush.PENDING:
+            return await disinfect_flush.again(self, ts)
+        return await self._switch_on(ts, due_key)
 
     async def _switch_on(self, ts: int, due_key: str) -> bool:
         """Einschalten. Klar abgelehnt (gesperrt, Fehler von Home Assistant): Fehlschlag mit Meldung. Ausgang unklar
@@ -328,7 +334,7 @@ class DisinfectControl(DisinfectStatus):
         temp, goal = rule.reach(self.eng)
         self._mark(due_key)  # höchstens einmal – auch wenn das Schalten scheitert oder HeatPilot gleich neu startet
         self._save()
-        run = {"due": due_key, "label": lab, "ts": ts, "temp": temp, "goal": goal,
+        run = {"due": due_key, "label": lab, "ts": ts, "temp": temp, "goal": goal, "late": late,
                "deadline": rule.deadline(self.eng, ts), "from": self.tank(), "peak": self.tank()}
         sent = True
         try:
@@ -344,7 +350,8 @@ class DisinfectControl(DisinfectStatus):
         if sent:
             log.info("Desinfektion %s eingeschaltet (%s °C) – der Kessel beendet sie selbst", lab, _c(temp))
         if late and self.notifier is not None:
-            self.notifier.info(N_LATE, f"Desinfektion {lab} läuft – Vorsicht, das Warmwasser wird bis {_c(temp)} °C heiß")
+            self.notifier.info(N_LATE, f"Desinfektion {lab} läuft – Vorsicht, das Warmwasser wird "
+                                      f"{disinfect_flush.peak(temp)}")
         self._save()
         return sent
 

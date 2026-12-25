@@ -8,8 +8,9 @@ trotzdem über dem Minimum (rund 1,4 kWh am Tag) und desinfizierte ihn jede Woch
   Speicher beginnt entsprechend früher (``cold``). Macht der Kessel aus dem Wert einen höheren (30 °C am 25.12.2026),
   ist das sein kleinster: Er gilt dann im leeren Haus (0.82.1, ``low_floor``), nach ``LOW_RETRY_S`` ein neuer Versuch.
 * **Desinfektion aussetzen** (``postpones``): Ist das Haus zum Termin seit mindestens ``EMPTY_S`` leer oder Urlaub,
-  schaltet ``DisinfectControl`` nicht ein, sondern merkt den Termin vor (``owed``). Nachgeholt wird er, sobald Warmwasser
-  wieder gebraucht wird: vor einer erkannten Ankunft oder wenn jemand da ist. Bei kurzer Abwesenheit bleibt der Termin.
+  schaltet ``DisinfectControl`` nicht ein, sondern merkt den Termin vor (``owed``). Nachgeholt wird er, sobald jemand da
+  und wach ist (``needed``, seit 0.83 nicht mehr schon vor der Ankunft: Unterwegs gehört der Kessel den Räumen, und
+  kommt doch niemand, wäre die Wärme verloren). Bei kurzer Abwesenheit bleibt der Termin.
 
 Nur Regeln, schreibt nichts.
 """
@@ -22,7 +23,7 @@ from .values import num
 
 EMPTY_S = 24 * 3600         # so lange muss das Haus leer sein, bis ein Desinfektionstermin ausfällt (Urlaub: sofort)
 LOW_RETRY_S = 7 * 86400     # nimmt der Kessel ``LOW_C`` nicht an, so lange gilt sein kleinster Wert
-WAITS = "niemand zu Hause – HeatPilot holt sie nach, sobald jemand kommt"
+WAITS = "niemand zu Hause – HeatPilot holt sie nach, sobald jemand da ist"
 PAUSED = "im leeren Haus ausgesetzt, wird bei der Rückkehr nachgeholt"
 
 
@@ -45,11 +46,10 @@ def owed(eng) -> dict | None:
 
 
 def options(eng, now: float) -> dict:
-    """Angaben für ``dhw_target.recommend`` (Takt und Vorschau): kleinstes Soll, Desinfektion nachzuholen,
+    """Angaben für ``dhw_target.recommend`` (Takt und Vorschau): kleinstes Soll und
     Speichertemperatur, wenn er unter das Minimum ausgekühlt ist."""
     tank = num(eng._boiler("dhw_temp"))
-    return {"low": low_set(eng, now), "owed": owed(eng) is not None,
-            "cold": tank if tank is not None and tank < eng.cfg.dhw_min_temp else None}
+    return {"low": low_set(eng, now), "cold": tank if tank is not None and tank < eng.cfg.dhw_min_temp else None}
 
 
 def _empty_since(eng) -> float | None:
@@ -71,6 +71,7 @@ def postpones(eng, now: float) -> bool:
 
 
 def needed(eng) -> bool:
-    """Wird wieder warmes Wasser gebraucht (jemand da und wach oder Ankunft bzw. Aufstehen nahe)?"""
-    rec = eng.dhw_rec
-    return rec is not None and not rec.get("away") and not rec.get("drop")
+    """Ist jemand da (ohne Personen in den Einstellungen: ja) und wach? Dann wird heißes Wasser gebraucht."""
+    rec, people = eng.dhw_rec, list(eng.persons.values())
+    return (rec is not None and not rec.get("away") and not rec.get("drop")
+            and (not people or any(p.home for p in people)))

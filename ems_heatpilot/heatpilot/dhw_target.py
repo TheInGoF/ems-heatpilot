@@ -20,7 +20,7 @@ Zustände (wie eine übliche Automation: fallen lassen, wenn niemand Wasser brau
   Zapfung → max(Komfort, Minimum + Bedarf).
 
 Aufheizdauer = (Komfort-Soll − Minimum) / gelernte Laderate + ``BUFFER_H``, bei ausgekühltem Speicher ab seiner
-Temperatur und mit einer nachzuholenden Desinfektion bis zu deren Ende (0.82); Zapfungen sieht die Strategie mindestens
+Temperatur (0.82); Zapfungen sieht die Strategie mindestens
 ``DRAW_AHEAD_H`` voraus. Dasselbe Ergebnis nutzen Übersicht, Vorschau, Weg W
 (``dhw_control`` schreibt ``target``), der Schatten der Ersparnis (lädt unter ``hold`` bis ``target``) und die
 Selbstkorrektur (``margin_bound``) – die Hysterese wird nur hier berücksichtigt (der Schatten nimmt sie als
@@ -156,7 +156,7 @@ def _out(target: int, h: float, assumed: bool, why: str, drop: bool, *, expects:
 def recommend(model, now: datetime, someone_home: bool | None, next_arrival: datetime | None, cfg, *,
               unknown_from: datetime | None = None, current_set: float | None = None,
               disinfect_h: float | None = None, hyst=None, vacation: bool = False, temp: float | None = None,
-              heat_start: datetime | None = None, low: float | None = None, owed: bool = False,
+              heat_start: datetime | None = None, low: float | None = None,
               cold: float | None = None) -> dict:
     """Empfohlenes Warmwasser-Soll jetzt (``target``) und die Temperatur, über der der Speicher bleibt (``hold``).
 
@@ -164,15 +164,13 @@ def recommend(model, now: datetime, someone_home: bool | None, next_arrival: dat
     ``unknown_from``/``current_set``: Ist offen, ob jemand heimkommt, bleibt das heutige Soll.
     ``disinfect_h``: Ladedauer der Desinfektion zum Termin (``dhw_disinfect.ready_hours``).
     ``temp``/``heat_start`` (0.68): Speichertemperatur jetzt und frühester Heizstart – nachts fertig kurz davor.
-    ``low``/``owed``/``cold`` (0.82, ``dhw_away.options``): kleinstes Soll im leeren Haus, Desinfektion vor der
-    Ankunft nachholen, Temperatur des Speichers unter dem Minimum.
+    ``low``/``cold`` (0.82, ``dhw_away.options``): kleinstes Soll im leeren Haus, Temperatur des Speichers unter dem
+    Minimum.
     """
     h, assumed = hysteresis(hyst)
     comfort = cfg.dhw_comfort_temp + model.comfort_margin
     rate = max(model.charge_rate_kh, 5.0)
     horizon = (capped(comfort, cfg) - (cfg.dhw_min_temp if cold is None else cold)) / rate + BUFFER_H
-    if owed and disinfect_h is not None:
-        horizon = max(horizon, disinfect_h + BUFFER_H)
     charge_h = max(capped(comfort, cfg) - (cfg.dhw_min_temp if temp is None else temp), 0.0) / rate
     drop = _drop(now, someone_home, next_arrival, cfg, horizon, unknown_from, vacation, charge_h, heat_start)
     if drop == OPEN:

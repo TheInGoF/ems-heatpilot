@@ -35,7 +35,9 @@ HINT_HEATPILOT = ("HeatPilot löst sie aus – zum Termin schaltet es den Schalt
                   "ihn am Ende selbst zurück) und prüft, ob der Speicher die Desinfektionstemperatur erreicht")
 HINT_REGULATOR = ("Der Regler macht sie – er ist am Bus und desinfiziert selbst, seinen Termin hier eintragen; "
                   "HeatPilot löst sie erst aus, wenn kein Regler mehr am Bus ist")
-HINT_EMPTY = "Im leeren Haus ausgesetzt – HeatPilot holt sie nach, sobald jemand kommt"
+HINT_EMPTY = "Im leeren Haus ausgesetzt – HeatPilot holt sie nach, sobald jemand da ist"
+HINT_FLUSH = ("Spülphase nach der nachgeholten Desinfektion – jede Zapfstelle 3 bis 5 min ganz auf heiß laufen lassen, "
+              "Vorsicht: sehr heiß. Fällt der Speicher dabei unter 60 °C, heizt der Kessel einmal nach")
 HINT_DRY = "Beobachten – zum Termin schreibt HeatPilot nur ins Protokoll, dass es die Desinfektion starten würde"
 NOBODY = ("Desinfektionstermin eingetragen, aber niemand löst ihn aus – kein Regler am Bus; mit „Warmwasser-Soll: "
           "HeatPilot setzt“ löst HeatPilot die Desinfektion aus")
@@ -105,6 +107,8 @@ def info(eng, ctl=None, now_ts: float | None = None) -> dict:
               and rule.failed_recently(st["last"], now_ts, eng.disinfect_ready_h()))
     if paused:
         text, hint = "Desinfektion: im leeren Haus ausgesetzt", HINT_EMPTY
+    elif (st.get("flush") or {}).get("until", 0) > now_ts:
+        text, hint = "Desinfektion: Leitungen jetzt spülen", HINT_FLUSH
     return {
         "state": who, "text": text, "hint": hint, "reason": why_off, "label": label,
         "next": nxt.isoformat() if nxt else None, "triggers": who == "heatpilot" and blocked is None,

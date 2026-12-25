@@ -57,8 +57,6 @@ def test_cold_tank_starts_earlier_before_the_arrival():
         return rec(model(), NOW, False, NOW + timedelta(hours=hours), CFG, hyst=-5, low=LOW_C, **kw)["target"]
     assert (target(1.6), target(1.4)) == (15, 50)                       # ab 30 °C: 1 h + 0,5 h Puffer
     assert (target(2.2, cold=18.0), target(2.0, cold=18.0)) == (15, 50)  # ab 18 °C: 1,6 h + 0,5 h
-    late = {"cold": 18.0, "owed": True, "disinfect_h": 2.6}             # und bis 70 °C, wenn sie nachzuholen ist
-    assert (target(3.2, **late), target(3.0, **late)) == (15, 50)
 
 
 @pytest.mark.parametrize("low,target", [(30, 30), (30.4, 31), (20, 30), (33, 33), (45, 35), (None, 35), (LOW_C, 15)])
@@ -185,6 +183,12 @@ def empty_house(tmp_path, away_days=5.0, **kw):
     return eng, ha, dc, t
 
 
+def comes(eng, ts):
+    """Jemand kommt nach Hause."""
+    eng.persons["person.a"].observe(local(ts), True, 0.0)
+    eng.dhw_rec = dict(HOME_REC)
+
+
 def test_disinfection_is_postponed_and_caught_up(tmp_path):
     eng, ha, dc, t = empty_house(tmp_path)
     assert not step(eng, dc, t + 30) and not switches(ha) and not notes(ha)
@@ -196,10 +200,12 @@ def test_disinfection_is_postponed_and_caught_up(tmp_path):
     assert not step(eng, dc, t + 2 * DAY) and not switches(ha)
     eng.dhw_rec = {**HOME_REC, "why": "vor der Ankunft aufheizen"}
     back = t + 3 * DAY
+    assert not step(eng, dc, back - 60) and dc.state["owed"]  # 0.83: unterwegs noch nicht
+    comes(eng, back - 30)
     assert step(eng, dc, back) and len(switches(ha)) == 1
     assert "owed" not in dc.state and dc.state["run"]["label"] == "So 17:30 (nachgeholt)"
     step(eng, dc, back + 30)
-    assert notes(ha) == ["Desinfektion So 17:30 (nachgeholt) läuft – Vorsicht, das Warmwasser wird bis 70 °C heiß"]
+    assert notes(ha) == ["Desinfektion So 17:30 (nachgeholt) läuft – Vorsicht, das Warmwasser wird bis etwa 76 °C heiß"]
     assert not eng.notifier.open_keys()
     assert dc.state["run"]["deadline"] - back > 3600 + 1.5 * 3600  # lädt ab 20 °C, nicht ab dem Komfortwert
     shows(eng, tank=68)
@@ -212,6 +218,7 @@ def test_catching_up_waits_for_the_morning_and_for_obstacles(tmp_path):
     eng, ha, dc, t = empty_house(tmp_path)
     step(eng, dc, t + 30)
     eng.dhw_rec = {"target": 35, "why": "Nacht", "drop": True, "away": False}
+    eng.persons["person.a"].observe(local(t + DAY - 60), True, 0.0)
     assert not step(eng, dc, t + DAY)
     eng.dhw_rec = dict(HOME_REC)
     eng.dhw_control.state["paused"] = {"ts": t, "reason": "Test"}
@@ -243,7 +250,7 @@ def test_regular_run_in_between_settles_the_postponed_one(tmp_path):
     eng, ha, dc, t = empty_house(tmp_path)
     step(eng, dc, t + 30)
     eng.dhw_control.state["paused"] = {"ts": t, "reason": "Test"}
-    eng.dhw_rec = dict(HOME_REC)
+    comes(eng, t + 7 * DAY - 90)
     step(eng, dc, t + 7 * DAY - 60)
     eng.dhw_control.state.pop("paused")
     assert step(eng, dc, t + 7 * DAY + 30) and len(switches(ha)) == 1
@@ -255,7 +262,7 @@ def test_regular_run_in_between_settles_the_postponed_one(tmp_path):
 def test_regular_appointment_soon_after_catching_up_is_skipped(tmp_path):
     eng, ha, dc, t = empty_house(tmp_path)
     step(eng, dc, t + 30)
-    eng.dhw_rec = dict(HOME_REC)
+    comes(eng, t + 7 * DAY - 6 * 3600 - 60)
     assert step(eng, dc, t + 7 * DAY - 6 * 3600)
     shows(eng, tank=68)
     step(eng, dc, t + 7 * DAY - 3 * 3600)
