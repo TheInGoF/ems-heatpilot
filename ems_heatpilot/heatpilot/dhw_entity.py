@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 
 from . import entity_guard as eg
+from .dhw_rule import LOW_C
 from .entity_guard import HEATING_CIRCUIT, UNITS  # noqa: F401 – wie bisher hier zu holen
 
 ROLE = "dhw_seltemp"
@@ -100,7 +101,7 @@ def _num(value) -> float | None:
 
 def check_call(entity_id: str, dhw_entity: str | None, limits, data: dict, state: dict) -> None:
     """Warmwasser-Soll (Weg W): nur die eine eingestellte ``number``-Entität, nur ``value``, ganzzahlig,
-    Minimum ≤ Wert ≤ Maximum (Einstellungen und, wenn HA sie meldet, die Grenzen der Entität); die Entität muss
+    Minimum ≤ Wert ≤ Maximum oder genau ``LOW_C`` (leeres Haus, 0.82) (Einstellungen und, wenn HA sie meldet, die Grenzen der Entität); die Entität muss
     taugen (``dhw_entity.entity_problem``: verfügbar, Einheit °C, kein Heizkreis, kein anderer Kesselwert).
     Alles andere hart abgewiesen."""
     if not dhw_entity or entity_id != dhw_entity or not limits:
@@ -108,7 +109,8 @@ def check_call(entity_id: str, dhw_entity: str | None, limits, data: dict, state
                   "Warmwasser-Soll bei „HeatPilot setzt“")
     value = data.get("value")
     lo, hi = limits
-    if set(data) != {"value"} or isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
+    if set(data) != {"value"} or isinstance(value, bool) or not isinstance(value, int) or not (
+            lo <= value <= hi or value == LOW_C):
         raise PermissionError(f"Warmwasser-Soll {value!r} gesperrt – nur ganze Grad von {lo:g} bis {hi:g} °C")
     problem = entity_problem(entity_id, state)
     if problem:

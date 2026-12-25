@@ -309,7 +309,7 @@ class Config:
     # Desinfektion auslösen (0.42): Schalter „Desinfizieren“ (switch, leer = erkannt); Laufzeit, nicht gespeichert:
     # HeatPilot löst den Termin aus – dann zählt er im Warmwasser-Modell (setzt disinfect_control)
     disinfect_entity: str | None = None
-    disinfect_triggered: bool = field(default=False, repr=False, compare=False)
+    disinfect_triggered: bool | None = field(default=False, repr=False, compare=False)
     # Weg B (0.41): Kessel über HeatPilot – aus (Standard), trocken oder heatpilot (boiler_control.py); Entität des
     # Vorlauf-Solls (number) und des Heizbetriebs (switch), leer = erkannt; Rückfall-Vorlauf beim Zurückschalten
     boiler_control: str = "aus"

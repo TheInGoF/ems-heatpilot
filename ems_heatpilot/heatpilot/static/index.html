@@ -5733,7 +5733,7 @@ function applyMinPower() {
 // Schalter Warmwasser und Kessel (0.43, einheitlich „Aus · Beobachten · HeatPilot steuert“): Backend-Werte bleiben
 const DHW_LABEL = { aus: "Aus", trocken: "Beobachten", heatpilot: "HeatPilot steuert" };
 const DHW_NOTES = ["HA-Automation für das Speicher-Soll abschalten – zwei Schreiber gleichzeitig darf es nicht geben",
-  "Fällt HeatPilot aus, bleibt das zuletzt geschriebene Soll stehen – deshalb nie unter dem Minimum"];  // wie dhw_control
+  "Fällt HeatPilot aus, bleibt das zuletzt geschriebene Soll stehen – deshalb nie unter dem Minimum, nur im leeren Haus kühlt der Speicher aus"];  // wie dhw_control
 const DROP = `<span class="dhw-ico">${ICON.drop}</span>`;
 const DHW_PAUSE = /^Warmwasser über HeatPilot pausiert/;  // Hinweis zur Pause: steht schon im Status
 // Statuszeile (as_dict → status): Platzhalter {since}/{next} mit Uhrzeiten in der Zeitzone des Browsers – wie alle
@@ -6767,7 +6767,7 @@ function renderSettings() {
       </div>${emr("vacation_entity")}`)) +
     part("kessel", card("Warmwasser steuern", dhwSectionHtml(s, DHWC) + emInline("warmwasser")) +
     card("Temperaturen", `<div class="form-grid">
-      ${field("Minimum (°C)", num("f-dhw_min_temp", s.dhw_min_temp, "1"), "Darunter nie, z. B. wenn niemand zu Hause ist")}
+      ${field("Minimum (°C)", num("f-dhw_min_temp", s.dhw_min_temp, "1"), "Darunter nur im leeren Haus: Dort kühlt der Speicher aus")}
       ${field("Komfort (°C)", num("f-dhw_comfort_temp", s.dhw_comfort_temp, "1"), "Mindestens zu Beginn einer Nutzung")}
       ${field("Maximum (°C)", num("f-dhw_max_temp", s.dhw_max_temp, "1"))}
     </div>${disinfectHtml(s, DIS)}`)) +

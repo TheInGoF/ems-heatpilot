@@ -1237,7 +1237,8 @@ im Code hart ab. Bei „Aus“ und „Trockenlauf“ gibt es den Schreibweg gar 
 - **Keine Zählsperre:** Ändert sich die Empfehlung um 1 K, wird nach der Haltezeit geschrieben – egal wie oft am
   Tag. Sonst bliebe der Speicher z. B. auf 60 °C stehen, nur weil an dem Tag viel los war. Die Zahl der
   Schreibvorgänge der letzten 24 h steht nur zur Info in der Anzeige.
-- **Fällt HeatPilot aus**, bleibt das zuletzt geschriebene Soll stehen – deshalb nie unter dem Minimum. Liegt das
+- **Fällt HeatPilot aus**, bleibt das zuletzt geschriebene Soll stehen – deshalb nie unter dem Minimum, nur im
+  [leeren Haus](#warmwasser-im-leeren-haus-seit-082) kühlt der Speicher aus. Liegt das
   Minimum unter 50 °C, zeigt „Bereit für die Steuerung?“ das ohne Desinfektionstermin als Einschränkung
   (Legionellen: so tiefe Werte stehen dann wirklich am Kessel), mit Termin als Hinweis. Das Minimum entscheidest du.
 - **Zurück auf Aus oder Trockenlauf:** HeatPilot schreibt nichts zurück, der Kessel behält den Wert; ein
@@ -2596,9 +2597,10 @@ einer üblichen Automation: **Die Komforttemperatur der Einstellungen ist das So
 darunter fällt. Jedes Soll wird auf 1 K aufgerundet, höchstens das Maximum. Meldet der Kessel keine Hysterese,
 rechnet HeatPilot mit 5 K und sagt das im Grund („Hysterese 5 K angenommen“).
 
-- **Urlaub** bzw. **niemand zu Hause** und die nächste Ankunft weiter weg als die Aufheizdauer →
-  Minimum („Urlaub – Speicher darf bis … °C fallen“). Ist die Ankunft unbekannt, weil die Gewohnheit noch
-  lernt, bleibt das heutige Soll
+- **Urlaub** bzw. **niemand zu Hause** und die nächste Ankunft weiter weg als die Aufheizdauer → der Speicher
+  **kühlt aus** (seit 0.82, siehe [Warmwasser im leeren Haus](#warmwasser-im-leeren-haus-seit-082)); nimmt der Kessel
+  das nicht an, gilt das Minimum („Urlaub – Speicher darf bis … °C fallen“). Ist die Ankunft unbekannt, weil die
+  Gewohnheit noch lernt, bleibt das heutige Soll
 - **Nacht** laut Nachtplan (eingestellt bzw. gelernt) → Minimum („Nacht – Speicher darf bis … °C fallen“), bis die
   Ladung gerade noch **5 min vor dem frühesten Heizstart der Räume** fertig wird (seit 0.68; ohne Heizstart vor dem
   Nachtende). Die Ladedauer rechnet ab der aktuellen Speichertemperatur: Beginnt das Vorheizen um 4:13 und braucht das
@@ -2634,6 +2636,26 @@ bekommt die Strategie genauso): die Wanne danach, die warm beginnt und erst durc
 ihre Größe unter das Minimum zieht, höchstens 12 Stunden nach der Sonderladung.
 Eine Zapfung, die der Vergleichsspeicher schon unter dem Komfortwert bedient,
 zählt auch dann. Die wöchentliche Desinfektion des Reglers bleibt unberührt.
+
+### Warmwasser im leeren Haus (seit 0.82)
+
+Ist niemand zu Hause und keine Ankunft in Sicht, braucht niemand warmes Wasser:
+
+- **Speicher:** HeatPilot setzt das Soll auf **15 °C**. Der Kessel lädt dann nicht mehr nach, der Speicher kühlt langsam
+  auf Raumtemperatur ab. 15 °C ist der einzige Wert unter deinem Minimum und dient nur noch als Frostschutz.
+- **Vor der Ankunft** (Heimfahrt laut GPS, Gewohnheit oder Urlaubsende) heizt HeatPilot wieder auf Komfort – bei kaltem
+  Speicher entsprechend früher. Kommt jemand unerwartet, lädt der Kessel sofort; von 18 auf 40 °C dauert das bei einer
+  Ladegeschwindigkeit von 18 K/h rund 70 min.
+- **Desinfektion:** Ist das Haus zum Termin seit mindestens 24 h leer oder Urlaub eingetragen, setzt HeatPilot sie aus.
+  Es holt sie nach, sobald wieder Warmwasser gebraucht wird, und schickt dazu eine Mitteilung: **Das Wasser wird dann
+  außer der Reihe bis 70 °C heiß.** Warte nach längerer Abwesenheit mit dem Duschen, bis sie fertig ist. Bei kurzer
+  Abwesenheit bleibt der Termin.
+- **Nimmt der Kessel 15 °C nicht an** (Prüfung 60 s nach dem Schreiben), ist das kein Fehler: HeatPilot vermerkt es im
+  Protokoll und lässt es 7 Tage lang beim Minimum. Dasselbe gilt, wenn die Entität in Home Assistant keinen so
+  tiefen Wert zulässt.
+
+Fällt HeatPilot aus, während das Haus leer ist, bleibt das tiefe Soll am Kessel stehen. Dann stellst du das
+Warmwasser-Soll von Hand wieder hoch.
 
 ### Desinfektion (Legionellen)
 

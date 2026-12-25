@@ -55,7 +55,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from . import boiler_rule, dhw_control, dhw_disinfect, floor_limit, guards, heatup, room_modes
+from . import boiler_rule, dhw_away, dhw_control, dhw_disinfect, floor_limit, guards, heatup, room_modes
 from .config import Config
 from .controlloop import Presence, desired
 from .engine_summary import FORECAST_MAX_GAP_MIN
@@ -174,8 +174,8 @@ class _Run:
         self.offset = 0.0 if self.t_out_now is None or f_now is None else self.t_out_now - f_now
         self.dhw_check = guards.check_dhw(eng.dhw)
         self.dhw_last = num(self.sample.get("dhw_set"))
-        self.dhw_hyst = eng._boiler("dhw_hyst_on")  # Einschalthysterese wie im Takt (0.46)
-        self.dis_h = eng.disinfect_ready_h()
+        self.dhw_more = {"hyst": eng._boiler("dhw_hyst_on"), "disinfect_h": eng.disinfect_ready_h(),  # wie im Takt
+                         "heat_start": getattr(eng, "heat_start", None), **dhw_away.options(eng, now_ts)}
         self.hh = household(eng, self.now, local(self.end_ts), persons)
         self.skipped: list[dict] = []
         self.rooms = self._rooms(readings)
@@ -414,8 +414,7 @@ class _Run:
             someone = None if hc is None else hc > 0
             arrival, unknown = (pres.arrival, pres.arrival_unknown) if hc == 0 else (None, None)
         rec = self.eng.dhw.recommend(t, someone, arrival, self.cfg, unknown_from=unknown,
-                                     current_set=self.dhw_last, disinfect_h=self.dis_h, hyst=self.dhw_hyst,
-                                     vacation=pres.vacation, heat_start=getattr(self.eng, "heat_start", None))
+                                     current_set=self.dhw_last, vacation=pres.vacation, **self.dhw_more)
         self.dhw_last = rec["target"]
         # dieselbe Rundung und Schwelle wie Weg W (0.38)
         return (dhw_control.wish(rec["target"], self.cfg), rec["reason"], dhw_control.unrounded(rec["target"], self.cfg),
@@ -537,7 +536,7 @@ def preview(eng, now_ts: float | None = None, written: dict | None = None) -> di
     writes = sorted(({"ts": int(t.timestamp()), "t": t.isoformat(), "what": kind, "value": v, "from": prev}
                      for kind, items in raw.items() for t, v, prev in items), key=lambda w: (w["ts"], w["what"]))
     cfg = eng.cfg
-    dis = cfg.disinfections(local(run.h0), local(run.end_ts - 1))
+    dis = [] if cfg.disinfect_triggered is None else cfg.disinfections(local(run.h0), local(run.end_ts - 1))
     dis_info = {"temp": eng.disinfect_temp()[0], "counts": dhw_disinfect.plan_counts(eng.dhw, cfg, run.now)}
     return {
         "now": run.now.isoformat(), "step_min": STEP_MIN, "dry_run": not boiler["writes"],

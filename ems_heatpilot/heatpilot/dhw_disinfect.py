@@ -121,14 +121,14 @@ def _same_time(cfg, ended: datetime) -> bool:
 
 def plan_counts(model: DhwModel, cfg, now: datetime) -> bool:
     """Zählt der eingestellte Termin im Modell? Löst HeatPilot ihn aus (seit 0.42, ``cfg.disinfect_triggered``), immer;
-    sonst nur bestätigt.
+    im leeren Haus ausgesetzt (None, 0.82) nie; sonst nur bestätigt.
 
     Bestätigt: In den letzten ``DETECTED_DAYS`` Tagen hat der Regler zur Zeit des Termins desinfiziert – dann gilt
     er diese Woche schon vor der Erkennung. Ohne Desinfektion zu dieser Zeit (kein Regler, oder er desinfiziert
     zu anderer Zeit – dann zählt seine Zeit über die erkannte Sonderladung) zählt der Termin nicht. Einmalladungen
     zählen weder dafür noch dagegen (``is_disinfection``).
     """
-    if not _planned(cfg):
+    if not _planned(cfg) or getattr(cfg, "disinfect_triggered", False) is None:
         return False
     return bool(getattr(cfg, "disinfect_triggered", False)) or any(_same_time(cfg, d) for d in recent(model, now))
 

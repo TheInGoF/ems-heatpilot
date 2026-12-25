@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import time
 
+from . import dhw_away
 from . import disinfect_entity as de
 from . import disinfect_rule as rule
 from .dhw_disinfect import NOT_YET
@@ -34,6 +35,7 @@ HINT_HEATPILOT = ("HeatPilot löst sie aus – zum Termin schaltet es den Schalt
                   "ihn am Ende selbst zurück) und prüft, ob der Speicher die Desinfektionstemperatur erreicht")
 HINT_REGULATOR = ("Der Regler macht sie – er ist am Bus und desinfiziert selbst, seinen Termin hier eintragen; "
                   "HeatPilot löst sie erst aus, wenn kein Regler mehr am Bus ist")
+HINT_EMPTY = "Im leeren Haus ausgesetzt – HeatPilot holt sie nach, sobald jemand kommt"
 HINT_DRY = "Beobachten – zum Termin schreibt HeatPilot nur ins Protokoll, dass es die Desinfektion starten würde"
 NOBODY = ("Desinfektionstermin eingetragen, aber niemand löst ihn aus – kein Regler am Bus; mit „Warmwasser-Soll: "
           "HeatPilot setzt“ löst HeatPilot die Desinfektion aus")
@@ -95,10 +97,14 @@ def info(eng, ctl=None, now_ts: float | None = None) -> dict:
     text, hint, why_off = _texts(cfg, who, label)
     blocked = rule.blocker(eng, entity) if who == "heatpilot" else None
     st = ctl.state if ctl is not None else {}
-    wait = st.get("waiting")
+    owed = st.get("owed")
+    wait = st.get("waiting") or (owed and {**owed, "why": dhw_away.WAITS})
+    paused = who == "heatpilot" and bool(owed or dhw_away.postpones(eng, now_ts))
     detected = (getattr(eng.dhw, "disinfects", None) or [None])[-1]
     failed = (who == "heatpilot" and (st.get("last") or {}).get("ok") is False
               and rule.failed_recently(st["last"], now_ts, eng.disinfect_ready_h()))
+    if paused:
+        text, hint = "Desinfektion: im leeren Haus ausgesetzt", HINT_EMPTY
     return {
         "state": who, "text": text, "hint": hint, "reason": why_off, "label": label,
         "next": nxt.isoformat() if nxt else None, "triggers": who == "heatpilot" and blocked is None,
@@ -110,8 +116,10 @@ def info(eng, ctl=None, now_ts: float | None = None) -> dict:
         "waiting": None if not wait else {**wait, "since": _iso(wait.get("since"))},
         "run": _run(ctl), "last": _last(st), "detected": detected,
         # gescheiterter Termin: seine Wärme zählt im Warmwasser-Modell nicht (``DisinfectControl.triggered``)
-        "uncounted": (f"Desinfektion {st['last']['label']} {RESULTS.get(st['last'].get('result'), 'nicht gelaufen')} – "
-                      "ihre Wärme zählt im Warmwasser-Modell nicht") if failed else None,
+        # im leeren Haus ausgesetzt (0.82) ebenso nicht
+        "uncounted": dhw_away.PAUSED if paused else (
+            f"Desinfektion {st['last']['label']} {RESULTS.get(st['last'].get('result'), 'nicht gelaufen')} – "
+            "ihre Wärme zählt im Warmwasser-Modell nicht") if failed else None,
         "rules": {"reach_k": rule.REACH_K, "extra_min": rule.EXTRA_S // 60, "catchup_h": rule.CATCHUP_S // 3600,
                   "gap_h": rule.GAP_S // 3600},
     }

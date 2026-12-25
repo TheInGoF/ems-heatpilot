@@ -16,7 +16,10 @@ Je Schritt (30-s-Takt von ``main.disinfect_step``: ``plan``, danach ``apply``):
    ``disinfect_control.state``). Lief binnen 24 h schon eine (Termin verlegt), wird er übersprungen (``too_soon``).
 2. **Verpasst** (``disinfect_rule.missed``): Lief HeatPilot länger als 12 h nach dem Termin nicht bzw. war es so lange
    gesperrt: Meldung „Desinfektion … verpasst“, dann gilt der nächste Termin.
-3. **Beobachten** vom Einschalten an: Erreicht der Speicher die Desinfektionstemperatur − 3 K, ist sie gelungen (lag
+3. **Leeres Haus** (seit 0.82, ``dhw_away``): Ist niemand da und keine Ankunft in Sicht, wird ein fälliger Termin
+   ausgesetzt und vorgemerkt (``owed``). Sobald wieder Warmwasser gebraucht wird, holt HeatPilot ihn nach – mit
+   Mitteilung, weil das Wasser dann außer der Reihe heiß wird. Lief inzwischen eine Desinfektion, entfällt das.
+4. **Beobachten** vom Einschalten an: Erreicht der Speicher die Desinfektionstemperatur − 3 K, ist sie gelungen (lag
    er schon beim Einschalten darüber, erst die volle Temperatur); sonst nach Ladedauer laut Modell + 60 min ein
    Fehlschlag mit Meldung (``K_FAIL``, Problem-Sensor). Der nächste Erfolg meldet „wieder in Ordnung“. Scheitert schon
    das Einschalten (gesperrt, Fehler von Home Assistant), ist das der Fehlschlag; ist sein Ausgang unklar
@@ -36,6 +39,7 @@ import logging
 import time
 from datetime import datetime
 
+from . import dhw_away
 from . import disinfect_rule as rule
 from .config import WEEKDAYS
 from .dhw_rule import EMS_FRESH_S, _c
@@ -48,6 +52,7 @@ log = logging.getLogger(__name__)
 KV = "disinfect_control.state"
 # Schlüssel der Meldungen (notify.Notifier) – Anfang „disinfect_“ (``settle`` schließt alle anderen still)
 K_FAIL, K_MISSED = "disinfect_failed", "disinfect_missed"
+N_LATE = "disinfect_late"  # Mitteilung ohne Problem: Termin wird nachgeholt
 
 
 def _when(dt: datetime) -> str:
@@ -121,16 +126,19 @@ class DisinfectControl(DisinfectStatus):
             self._missed(ts)
             self._due(ts)
         else:
-            st.pop("waiting", None)
+            for key in ("waiting", "owed"):
+                st.pop(key, None)
         self._settle(ts)
         self._save()
 
-    def triggered(self, ts: float) -> bool:
+    def triggered(self, ts: float) -> bool | None:
         """Zählt der Termin im Warmwasser-Modell (``cfg.disinfect_triggered``)? HeatPilot löst ihn aus und nichts sperrt
         – aber nicht, solange das Modell noch mit der Wärme eines gescheiterten Termins rechnen würde
-        (``disinfect_rule.failed_recently``): Dann rechnet es bis dahin ohne sie."""
+        (``disinfect_rule.failed_recently``): Dann rechnet es bis dahin ohne sie. None: im leeren Haus ausgesetzt."""
         if self.mode != "heatpilot" or not rule.triggers(self.eng, self.entity_id):
             return False
+        if self.state.get("owed") or dhw_away.postpones(self.eng, ts):
+            return None
         last = self.state.get("last") or {}
         return last.get("ok") is not False or not rule.failed_recently(last, ts, self.eng.disinfect_ready_h())
 
@@ -150,15 +158,17 @@ class DisinfectControl(DisinfectStatus):
         return list(self.state.get("done") or [])
 
     def _mark(self, due_key: str) -> None:
-        self.state["done"] = (self._done() + [due_key])[-rule.KEEP:]
+        self.state["done"] = ([d for d in self._done() if d != due_key] + [due_key])[-rule.KEEP:]
 
     def _due(self, ts: int) -> None:
         """Fälliger Termin: Regler macht es, Trockenlauf protokolliert, „HeatPilot setzt“ schaltet ein (vormerken)."""
         st = self.state
         t = rule.due(self.eng.cfg, ts, st["armed"]["ts"], self._done())
         if t is None:
-            st.pop("waiting", None)
+            self._catch_up(ts)
             return
+        if self.eng.control_loop is not None and self.eng.dhw_rec is None:
+            return  # gerade gestartet: ob das Haus leer ist, weiß erst der erste Takt
         k, lab = rule.key(t), rule.label(t)
         if rule.regulator_does_it(self.eng):
             self._mark(k)
@@ -166,6 +176,9 @@ class DisinfectControl(DisinfectStatus):
                           "text": "macht der Regler (Regler am Bus)"}
             return
         if self._skip(ts, t):
+            return
+        if dhw_away.postpones(self.eng, ts):
+            self._postpone(ts, t)
             return
         temp = rule.reach(self.eng)[0]
         if self.mode == "trocken":
@@ -175,13 +188,39 @@ class DisinfectControl(DisinfectStatus):
             self._log(ts, ACT_DRY, None, f"Beobachten: würde Desinfektion {lab} starten ({_c(temp)} °C, Schalter "
                                          f"{self.entity_id or 'fehlt'})")
             return
-        why = rule.blocker(self.eng, self.entity_id)
+        self._arrange(ts, k, lab)
+
+    def _arrange(self, ts: int, k: str, lab: str) -> None:
+        """Einschalten vormerken – solange ein Hindernis besteht, warten (mit Grund)."""
+        st, why = self.state, rule.blocker(self.eng, self.entity_id)
         if why:
             w = st.get("waiting") if (st.get("waiting") or {}).get("due") == k else None
             st["waiting"] = {"due": k, "label": lab, "why": why, "since": (w or {}).get("since", ts)}
             return
         st.pop("waiting", None)
         self.pending = k
+
+    # -------------------------------------------------------------- leeres Haus (0.82)
+    def _postpone(self, ts: int, t: datetime) -> None:
+        """Termin im leeren Haus aussetzen und vormerken (Trockenlauf: nur im Protokoll)."""
+        k, lab, dry = rule.key(t), rule.label(t), self.mode != "heatpilot"
+        self._mark(k)
+        self.state.pop("waiting", None)
+        if not dry:
+            self.state["owed"] = {"due": k, "label": lab, "since": ts}
+        self._log(ts, ACT_DRY if dry else ACT_SKIP, None, f"Beobachten: würde Desinfektion {lab} aussetzen – niemand zu "
+                  "Hause" if dry else f"Desinfektion {lab} ausgesetzt – {dhw_away.WAITS}")
+
+    def _catch_up(self, ts: int) -> None:
+        """Ausgesetzten Termin nachholen, sobald wieder Warmwasser gebraucht wird."""
+        st, owed = self.state, self.state.get("owed")
+        ran = (st.get("on") or {}).get("ts")
+        if owed and (rule.regulator_does_it(self.eng) or (ran is not None and ran > owed["since"])):
+            owed = st.pop("owed") and None  # inzwischen gelaufen bzw. macht jetzt der Regler
+        if owed and self.mode == "heatpilot" and dhw_away.needed(self.eng):
+            self._arrange(ts, owed["due"], owed["label"])
+        else:
+            st.pop("waiting", None)
 
     def _missed(self, ts: int) -> None:
         """Termin, der länger als 12 h her ist und nicht erledigt: verpasst – Meldung (nur „HeatPilot setzt“, ohne
@@ -196,6 +235,9 @@ class DisinfectControl(DisinfectStatus):
         self._mark(k)
         wait = st.pop("waiting", None) if (st.get("waiting") or {}).get("due") == k else None
         if self.mode != "heatpilot" or rule.regulator_does_it(self.eng):
+            return
+        if dhw_away.postpones(self.eng, ts):
+            self._postpone(ts, t)
             return
         why = wait["why"] if wait else "HeatPilot lief zum Termin nicht"
         nxt = rule.next_after(cfg, ts)
@@ -281,7 +323,8 @@ class DisinfectControl(DisinfectStatus):
         if why:
             log.info("Desinfektion: Einschalten verworfen – %s", why)
             return False
-        lab = rule.label(datetime.fromisoformat(due_key))
+        late = (self.state.pop("owed", None) or {}).get("due") == due_key
+        lab = rule.label(datetime.fromisoformat(due_key)) + (" (nachgeholt)" if late else "")
         temp, goal = rule.reach(self.eng)
         self._mark(due_key)  # höchstens einmal – auch wenn das Schalten scheitert oder HeatPilot gleich neu startet
         self._save()
@@ -300,6 +343,8 @@ class DisinfectControl(DisinfectStatus):
         self.state["run"], self.state["on"] = run, {"ts": ts, "due": due_key}
         if sent:
             log.info("Desinfektion %s eingeschaltet (%s °C) – der Kessel beendet sie selbst", lab, _c(temp))
+        if late and self.notifier is not None:
+            self.notifier.info(N_LATE, f"Desinfektion {lab} läuft – Vorsicht, das Warmwasser wird bis {_c(temp)} °C heiß")
         self._save()
         return sent
 

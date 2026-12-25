@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.82.0
+- **Warmwasser im leeren Haus:** Ist niemand da, kühlt der Speicher ganz aus, statt auf 30–35 °C gehalten zu werden. Vor der Ankunft heizt HeatPilot rechtzeitig wieder auf.
+- **Desinfektion:** Ist das Haus seit mindestens 24 h leer oder Urlaub, fällt der Termin aus. HeatPilot holt ihn bei der Rückkehr nach und schickt dazu eine Mitteilung, weil das Wasser dann bis 70 °C heiß wird.
+- **Sicher:** Nimmt der Kessel das tiefe Soll nicht an, gilt wieder das eingestellte Minimum, ohne Fehlermeldung.
+
 ## 0.81.0
 - **Gemeinsamer Heizlauf im leeren Haus:** Ist niemand da, heizen alle Räume zusammen, statt dass der Kessel taktet. Start, wenn der erste Raum 0,5 K unter dem Soll liegt, Schluss, sobald der Vorlauf 40 °C erreicht hat.
 - **Sparsam:** Das Vorlauf-Soll liegt dabei immer nur 3 K über dem gemessenen Vorlauf, damit der Brenner nicht hochfährt. Ein Raum schließt höchstens 0,5 K über dem Soll.

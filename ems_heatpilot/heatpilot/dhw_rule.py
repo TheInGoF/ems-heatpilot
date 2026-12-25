@@ -3,7 +3,8 @@
 Hier steht, *wann* HeatPilot das Warmwasser-Soll schreiben würde; ``dhw_control`` führt es aus, die Vorschau
 (``preview``) rechnet mit denselben Funktionen und Grenzwerten:
 
-* ``wish`` – Wunsch aus der Warmwasser-Empfehlung: auf 1 K gerundet (halbe Grad aufwärts), Minimum…Maximum,
+* ``wish`` – Wunsch aus der Warmwasser-Empfehlung: auf 1 K gerundet (halbe Grad aufwärts), Minimum…Maximum – darunter
+  nur genau ``LOW_C`` (leeres Haus, seit 0.82: der Speicher kühlt aus),
 * ``decide`` – nur bei Änderung ab 1 K zum Kessel-Soll (beim gerundeten Wunsch und bei der ungerundeten Empfehlung,
   ``unrounded`` – 52,4 ↔ 52,6 °C schreibt nicht abwechselnd 52 und 53), nicht in der Haltezeit von 5 min nach dem
   letzten Schreiben, nicht während einer Sonderladung, einer Pause oder einer offenen Prüfung.
@@ -20,6 +21,7 @@ from typing import NamedTuple
 from .values import local
 
 STEP_K = 1.0              # nur bei Änderung ab so viel schreiben
+LOW_C = 15                # Soll im leeren Haus (0.82): lädt nur noch als Frostschutz – der einzige Wert unter dem Minimum
 HOLD_S = 300              # Haltezeit nach jedem Schreiben
 CHECK_S = 60              # so lange nach dem Schreiben prüfen
 CHECK_MAX_S = 300         # Kessel-Soll unbekannt bzw. unklar: so lange nach dem Schreiben weiter prüfen
@@ -31,7 +33,8 @@ FOREIGN_WINDOW_S = 3600   # … in dieser Zeit, dann Pause
 COUNT_WINDOW_S = 24 * 3600  # Schreibvorgänge der letzten 24 h – nur Anzeige, keine Sperre (Ingo, 0.39)
 HINT_S = 24 * 3600        # Hinweis „HA-Automation abschalten“ bzw. „wieder einschalten“ so lange
 HINT_AUTOMATION = "HA-Automation für das Speicher-Soll abschalten – zwei Schreiber gleichzeitig darf es nicht geben"
-HINT_FAILSAFE = "Fällt HeatPilot aus, bleibt das zuletzt geschriebene Soll stehen – deshalb nie unter dem Minimum"
+HINT_FAILSAFE = ("Fällt HeatPilot aus, bleibt das zuletzt geschriebene Soll stehen – deshalb nie unter dem Minimum, nur im "
+                 "leeren Haus kühlt der Speicher aus")
 UNKNOWN = "Kessel-Soll unbekannt – nichts geschrieben"
 
 
@@ -66,19 +69,22 @@ def limits(cfg) -> tuple[int, int]:
 
 
 def wish(target, cfg) -> int | None:
-    """Wunsch aus der Empfehlung: auf 1 K gerundet (halbe Grad aufwärts), auf Minimum…Maximum geklemmt."""
+    """Wunsch aus der Empfehlung: auf 1 K gerundet (halbe Grad aufwärts), auf Minimum…Maximum geklemmt; ``LOW_C``
+    (leeres Haus) bleibt."""
     if target is None:
         return None
     lo, hi = limits(cfg)
     if lo > hi:
         return None
+    if target == LOW_C:
+        return LOW_C
     return min(max(math.floor(float(target) + 0.5), lo), hi)
 
 
 def unrounded(target, cfg) -> float | None:
-    """Empfehlung ungerundet, auf Minimum…Maximum geklemmt – für die Schwelle in ``decide``."""
-    if target is None:
-        return None
+    """Empfehlung ungerundet, auf Minimum…Maximum geklemmt (``LOW_C`` bleibt) – für die Schwelle in ``decide``."""
+    if target is None or target == LOW_C:
+        return target
     lo, hi = limits(cfg)
     return None if lo > hi else min(max(float(target), lo), hi)
 

@@ -17,7 +17,7 @@ import time
 
 from .config import DHW_MODES
 from .dhw_rule import (CHECK_MAX_S, CHECK_S, CHECK_TOL_K, FOREIGN_MAX, FOREIGN_WINDOW_S, HINT_AUTOMATION,
-                       HINT_FAILSAFE, HINT_S, HOLD_S, MAX_FAILS, STEP_K, _ago, _c, _iso, limits)
+                       HINT_FAILSAFE, HINT_S, HOLD_S, LOW_C, MAX_FAILS, STEP_K, _ago, _c, _iso, limits)
 from .values import local
 
 log = logging.getLogger(__name__)
@@ -86,8 +86,9 @@ class DhwStatus:
         if self.mode == "heatpilot" or not stop or now_ts - stop["ts"] >= HINT_S:
             return []
         kept = f"{stop['value']} °C" if stop.get("value") is not None else "das letzte Soll"
-        return [f"HeatPilot schreibt das Warmwasser-Soll nicht mehr – der Kessel behält {kept}; die HA-Automation ggf. "
-                "wieder einschalten"]
+        cold = " (so lädt er den Speicher nicht)" if stop.get("value") == LOW_C else ""
+        return [f"HeatPilot schreibt das Warmwasser-Soll nicht mehr – der Kessel behält {kept}{cold}; die HA-Automation "
+                "ggf. wieder einschalten"]
 
     def _status(self, nxt: dict | None = None) -> tuple[str, dict[str, str]]:
         """Statuszeile als Vorlage mit Platzhaltern für Uhrzeiten (``{since}``, ``{next}``) und deren ISO-Zeiten – die

@@ -113,6 +113,12 @@ class Notifier:
         self._save()
         return send
 
+    def info(self, key: str, text: str) -> None:
+        """Einmalige Mitteilung ohne Problem (0.82): an die Ziele, nicht am Problem-Sensor."""
+        if self.targets:
+            self.queue.append((key, text))
+        log.info("Mitteilung: %s", text)
+
     def solved(self, key: str, text: str | None = None, ts: float | None = None, quiet: bool = False) -> bool:
         """Problem schließen. „Wieder in Ordnung“ (``text``) nur, wenn das Problem gemeldet wurde und nicht ``quiet``
         (z. B. Schalter umgestellt, jemand hat selbst eingegriffen). True, wenn eine Meldung vorgemerkt wurde."""

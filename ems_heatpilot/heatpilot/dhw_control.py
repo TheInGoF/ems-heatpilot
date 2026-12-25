@@ -28,7 +28,10 @@ nutzt sie auch:
 6. Ändert sich das Kessel-Soll ohne HeatPilot (z. B. die alte HA-Automation), ist ein fremder Schreiber aktiv:
    Hinweis und Meldung; nach 2 fremden Änderungen in 1 h pausiert Weg W – nicht gegeneinander schreiben.
 7. Keine Zählsperre (seit 0.39): bei 1 K Änderung wird nach jeder Haltezeit geschrieben, egal wie oft am Tag.
-8. Fällt HeatPilot aus, bleibt das letzte Soll stehen – deshalb nie unter dem Minimum. Beim Zurückschalten auf
+8. Leeres Haus (0.82, ``dhw_away``): einziger Wert unter dem Minimum ist ``LOW_C``. Zeigt der Kessel ihn bei der Prüfung
+   nicht oder verlässt er ihn später von selbst, ist das kein Fehlschlag und kein fremder Schreiber: HeatPilot merkt
+   sich, dass er so tiefe Werte nicht annimmt (``low_refused``), und lässt es 7 Tage beim Minimum.
+9. Fällt HeatPilot aus, bleibt das letzte Soll stehen – deshalb sonst nie unter dem Minimum. Beim Zurückschalten auf
    aus/trocken wird nichts zurückgeschrieben (Hinweis: die HA-Automation ggf. wieder einschalten).
 
 Ablauf: ``plan`` im Takt (``Engine.tick`` nach ``dhw_step``) prüft, erkennt Fremdes und merkt einen Schreibvorgang
@@ -47,8 +50,8 @@ import time
 from . import plausibility
 from .dhw_entity import entity_problem, suggest_entity, target_entity, write_blocked  # noqa: F401 – auch für Aufrufer
 from .dhw_rule import (CHECK_MAX_S, CHECK_S, CHECK_TOL_K, COUNT_WINDOW_S, EMS_FRESH_S, FOREIGN_MAX,  # noqa: F401
-                       FOREIGN_WINDOW_S, HINT_AUTOMATION, HINT_FAILSAFE, HINT_S, HOLD_S, MAX_FAILS, STEP_K, UNKNOWN,
-                       Decision, _c, decide, limits, unrounded, wish)
+                       FOREIGN_WINDOW_S, HINT_AUTOMATION, HINT_FAILSAFE, HINT_S, HOLD_S, LOW_C, MAX_FAILS, STEP_K,
+                       UNKNOWN, Decision, _c, decide, limits, unrounded, wish)
 from .dhw_status import (ACT_DRY, ACT_FAIL, ACT_FOREIGN, ACT_PAUSE, ACT_RESUME, ACT_WRITE, ACTIONS,  # noqa: F401
                          LOG_NAME, LOG_ROOM, DhwStatus)
 from .discovery_roles import BOILER_ROLES
@@ -285,6 +288,8 @@ class DhwControl(DhwStatus):
         st["seen"] = seen
         if ok:
             self._accepted(int(now), chk["value"])
+        elif chk["value"] == LOW_C and seen is not None:
+            self._low_refused(int(now), shown)
         else:
             self._failed(int(now), chk["value"], f"nicht übernommen ({shown})")
         self._save()
@@ -296,6 +301,13 @@ class DhwControl(DhwStatus):
         log.info("Warmwasser-Soll %d °C %sübernommen", value, "verspätet " if late else "")
         if self.notifier is not None:
             self.notifier.solved(K_FAIL, f"Warmwasser-Soll wieder in Ordnung – {value} °C übernommen", ts)
+
+    def _low_refused(self, ts: int, shown: str) -> None:
+        """Der Kessel nimmt das tiefe Soll fürs leere Haus nicht an: merken (``dhw_away.low_ok``), kein Fehlschlag."""
+        self.state["low_refused"] = ts
+        text = f"Kessel nimmt {LOW_C} °C nicht an ({shown}) – im leeren Haus gilt wieder das Minimum"
+        self._log(ts, ACT_FAIL, LOW_C, text)
+        log.info("Warmwasser-Soll: %s", text)
 
     def _failed(self, ts: int, value: int, what: str) -> None:
         """Fehlschlag: Protokoll, Hinweis, Meldung (einmal je Ereignis); ab ``MAX_FAILS`` in Folge pausieren."""
@@ -344,6 +356,9 @@ class DhwControl(DhwStatus):
             return
         last = st.get("last")
         if last and abs(current - last["value"]) <= CHECK_TOL_K:
+            return
+        if last and last["value"] == LOW_C and abs(seen - LOW_C) <= CHECK_TOL_K:
+            self._low_refused(ts, f"Kessel zeigt {_c(current)} °C")
             return
         st["foreign"] = [t for t in st.get("foreign") or [] if t > ts - HINT_S] + [ts]
         st["foreign_last"] = {"ts": ts, "from": seen, "to": current}

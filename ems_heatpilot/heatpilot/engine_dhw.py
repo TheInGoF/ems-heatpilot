@@ -15,8 +15,9 @@ import time
 from collections import Counter
 from datetime import datetime, timedelta
 
-from . import dhw_disinfect, dhw_target, guards
+from . import dhw_away, dhw_disinfect, dhw_target, guards
 from .config import WEEKDAYS
+from .dhw_rule import LOW_C
 from .dhw_watch import AFTER_CHARGE_H, DrawWatch, tail_rising
 from .presence import arrival_unknown
 from .values import flag, local, num
@@ -111,7 +112,8 @@ class DhwMixin:
                                               unknown_from=unknown, current_set=num(sample.get("dhw_set")),
                                               disinfect_h=self.disinfect_ready_h(), hyst=hyst,
                                               vacation=bool(sample.get("vacation")), temp=num(sample.get("dhw_temp")),
-                                              heat_start=getattr(self, "heat_start", None))  # 0.68: aus dem Regelkreis
+                                              heat_start=getattr(self, "heat_start", None),  # 0.68: aus dem Regelkreis
+                                              **dhw_away.options(self, ts))  # 0.82: leeres Haus
             return check, (self.dhw_rec["hold"], self.dhw_rec["target"])
         # unsicheres Modell: keine Empfehlung, Schatten folgt dem heutigen Soll (mit derselben Hysterese)
         self.dhw_rec = {"target": None, "reason": "lernt noch: " + "; ".join(check["reasons"])}
@@ -346,12 +348,15 @@ class DhwMixin:
 
     def _disinfect_from(self) -> float:
         """Speichertemperatur, von der die Desinfektion lädt: heutiges Soll, sonst der Komfortwert."""
-        return num(self._boiler("dhw_seltemp")) or self.cfg.dhw_comfort_temp
+        sel = num(self._boiler("dhw_seltemp"))
+        return sel if sel and sel != LOW_C else self.cfg.dhw_comfort_temp
 
     def disinfect_ready_h(self) -> float:
-        """Ladedauer der Desinfektion wie im Vorschlag: erst so lange nach dem Termin ist der Speicher heiß."""
-        return dhw_disinfect.ready_hours(self.dhw, self.cfg, self.nominal_kw(), self._disinfect_from(),
-                                         self.disinfect_temp()[0])
+        """Ladedauer der Desinfektion wie im Vorschlag: erst so lange nach dem Termin ist der Speicher heiß. Ist er im
+        leeren Haus unter das Minimum ausgekühlt (0.82), rechnet sie ab seiner Temperatur."""
+        tank = num(self._boiler("dhw_temp"))
+        start = tank if tank is not None and tank < self.cfg.dhw_min_temp else self._disinfect_from()
+        return dhw_disinfect.ready_hours(self.dhw, self.cfg, self.nominal_kw(), start, self.disinfect_temp()[0])
 
     def disinfect_info(self, suggest: bool = False, now_ts: float | None = None) -> dict:
         """Termin aus den Einstellungen für Übersicht und Einstellungen; ``suggest``: mit Terminvorschlag.
