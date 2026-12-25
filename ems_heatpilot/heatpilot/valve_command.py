@@ -15,11 +15,14 @@ Seit 0.80 gilt je Ventil:
 * **„Manual mode“ muss an sein** (``manual_due``): Er ist die Ventilsteuerung des Shelly – ist er aus, regelt das
   Thermostat nach seiner eigenen Temperatur und verstellt das Ventil wieder. HeatPilot schaltet ihn ein, solange es
   den Raum über das Ventil führt, und wiederholt auch das. Eine Abweichung bei „Manual mode“ aus ist keine fremde Hand.
+* **Anstoßen** (``nudge_due``, 0.80.6): Meldet ein Thermostat lange nichts Neues, sendet HeatPilot denselben Wert noch
+  einmal, ``NUDGE_TRIES``-mal alle ``NUDGE_S``, danach alle ``NUDGE_SLOW_S``. Das Ventil bewegt sich nicht, das Thermostat
+  wacht aber auf: Am 24.12.2026 meldete es 3 min nach einem Stellbefehl wieder seine Temperatur.
 * ``hurry`` – ein Knopf in HeatPilot beendet „von Hand am Ventil“ und sendet sofort.
 
 Zustand je Ventil (kv ``valve_pid.state``): ``last`` {ts, value, before}, ``check`` {due, since, tries, value, before,
 failed}, ``recent`` (überholte Befehle – sie können verspätet zurückkommen), ``echo``, ``hold_until`` (fremde Hand),
-``manual`` {due, tries} (Einschalten von „Manual mode“ läuft).
+``manual`` {due, tries} (Einschalten von „Manual mode“ läuft), ``nudge`` {due, tries} (Thermostat still).
 """
 
 from __future__ import annotations
@@ -36,6 +39,9 @@ CHECK_S = 60        # so lange nach dem Senden prüfen, dann wiederholen
 FAST_TRIES = 5      # so viele Versuche in diesem Abstand …
 SLOW_S = 300        # … danach so oft
 FAIL_S = 900        # so lange ohne Bestätigung: melden
+NUDGE_S = 600       # Abstand beim Anstoßen eines stillen Thermostats …
+NUDGE_TRIES = 3     # … so oft (also noch vor der Meldung „kein neuer Messwert“) …
+NUDGE_SLOW_S = 3600  # … danach so oft
 ARRIVE_S = 900      # so lange kann ein überholter Befehl noch verspätet zurückgemeldet werden
 
 
@@ -104,6 +110,20 @@ def manual_due(st: dict, state: str | None, ts: int) -> bool:
 def manual_sent(st: dict, now: float) -> None:
     tries = int((st.get("manual") or {}).get("tries") or 0) + 1
     st["manual"] = {"due": now + (CHECK_S if tries < FAST_TRIES else SLOW_S), "tries": tries}
+
+
+def nudge_due(st: dict, quiet: bool, ts: int) -> bool:
+    """Ein stilles Thermostat jetzt anstoßen? Meldet es wieder, beginnt das Zählen von vorn."""
+    if not quiet:
+        st.pop("nudge", None)
+        return False
+    return ts >= (st.get("nudge") or {}).get("due", 0)
+
+
+def nudged(st: dict, now: float) -> int:
+    tries = int((st.get("nudge") or {}).get("tries") or 0) + 1
+    st["nudge"] = {"due": now + (NUDGE_S if tries < NUDGE_TRIES else NUDGE_SLOW_S), "tries": tries}
+    return tries
 
 
 def hurry(st: dict) -> None:

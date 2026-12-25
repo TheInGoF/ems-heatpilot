@@ -17,7 +17,9 @@ from .values import num, parse_time
 log = logging.getLogger(__name__)
 STALE_HOURS = 6
 STALE_S = STALE_HOURS * 3600
+SAME_K = 0.15  # so nah liegt der Temperatursensor am Wert desselben Thermostats (0,01 °C gegen gerundete 0,1 °C)
 REFRESH_S = 300
+SOON_S = 1800  # 0.80.6: so lange vor Ablauf stößt die Ventilsteuerung ein stilles Thermostat an (``valve_command``)
 PREFIX = "room_sensor:"
 CONTACTS = {"window", "door"}
 MISSING = (None, "", "unknown", "unavailable")
@@ -49,6 +51,22 @@ def reported(state: dict) -> float | None:
 def stale(state: dict, now: float) -> bool:
     ts = reported(state)
     return ts is not None and now - ts >= STALE_S
+
+
+def silent(states, device: dict, now: float) -> bool:
+    """Meldet sich das Thermostat nicht mehr? (0.80.6)
+
+    Über MQTT (Zigbee2MQTT) zeigt Home Assistant nur geänderte Werte – auch ``last_reported`` steht still. Das Thermostat
+    rundet auf 0,1 °C: Im leeren, langsam auskühlenden Haus blieb es am 24.12.2026 sechs Stunden bei 18,6 °C und galt als
+    ausgefallen. Der Temperatursensor desselben Geräts zeigt 0,01 °C und ändert sich mit fast jeder Meldung (stündlich).
+    Meldet er weiter und passt sein Wert, ist auch die Temperatur des Thermostats aktuell."""
+    st = states.get(device["climate"]) or {}
+    if not stale(st, now):
+        return False
+    sensor = states.get(device.get("temp_sensor") or "") or {}
+    shown, value = device_temperature(st), _reading(sensor, "temperature", sensor.get("state"))
+    return (shown is None or value is None or reported(sensor) is None or stale(sensor, now)
+            or abs(value - shown) > SAME_K)
 
 
 @dataclass
@@ -104,7 +122,7 @@ def _devices(states, room, now, result, preferred, separate):
         eid = dev["climate"]
         st = states.get(eid) or {}
         attrs = st.get("attributes") or {}
-        if stale(st, now):
+        if silent(states, dev, now):
             result.stale.add(eid)
         else:
             value = device_temperature(st)
@@ -199,9 +217,9 @@ def _candidates(eng, now):
     for room in eng.found.rooms:
         ids.update(s["entity"] for s in room.sensors if s["kind"] not in CONTACTS)
         ids.update(room.climates)
-        ids.update(d["humidity"] for d in room.devices if d.get("humidity"))
+        ids.update(d[key] for d in room.devices for key in ("humidity", "temp_sensor") if d.get(key))
     return {eid: eng.states.get(eid) for eid in ids
-            if eid not in eng.states or stale(eng.states[eid], now + 2 * REFRESH_S)}
+            if eid not in eng.states or stale(eng.states[eid], now + SOON_S + REFRESH_S)}
 
 
 async def step(app, now=None):

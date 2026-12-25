@@ -2,6 +2,11 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.80.6
+- **Kein Fehlalarm bei stillem Thermostat:** Ändert sich die Raumtemperatur stundenlang nicht, prüft HeatPilot den genaueren Temperatursensor desselben Thermostats. Meldet er weiter, ist alles in Ordnung. Bisher galt das Thermostat nach 6 Stunden als ausgefallen, HeatPilot öffnete das Ventil auf 40 %, und der Kessel sprang im leeren Haus an.
+- **Erst anstoßen, dann melden:** Schweigt auch der Sensor, sendet HeatPilot denselben Ventilwert noch einmal, um das Thermostat zu wecken. Die Meldung aufs Handy kommt nur, wenn das nichts bringt.
+- **Wirklich keine Raumtemperatur:** Das Ventil bleibt zu, solange der Raum nach dem letzten Messwert sicher warm genug ist. Erst danach gilt der sichere Wert 40 %.
+
 ## 0.80.5
 - **Nachts niemand zu Hause:** Es gilt jetzt der niedrigere Wert aus Nacht- und Abwesenheitstemperatur. Bei 17 °C Nacht und 16 °C Abwesenheit hob HeatPilot ein leeres Haus zum Nachtbeginn von 16 auf 17 °C an.
 - **„Nur jetzt“ Nacht und Abwesend** senken nur noch ab und heben ein schon niedrigeres Soll nicht mehr an. Vorschau und Ersparnis rechnen genauso.

@@ -28,6 +28,7 @@ Der Zustand je Raum ist ein JSON-fähiges dict {i, ts, out, gain, xs, sign, slow
 from __future__ import annotations
 
 from .dhw_rule import Decision
+from .room_measurements import STALE_S
 
 KP = 25.0           # P-Anteil: Prozent Öffnung je K Fehler (× gelernte Verstärkung)
 TI_S = 5400.0       # Nachstellzeit des I-Anteils (90 min)
@@ -44,6 +45,17 @@ GAIN_MIN, GAIN_MAX = 0.3, 3.0
 GAIN_DOWN, GAIN_UP = 0.8, 1.15
 FALLBACK_PCT = 40   # Raumtemperatur länger unbekannt: einmal auf diesen sicheren Wert (kein Frost, kein Überheizen)
 BLIND_S = 1800      # … nach so langer Zeit ohne Messwert
+COOL_KH = 0.3       # so schnell kühlt ein Raum ohne Heizung höchstens aus (gemessen 0,04–0,08 K/h bei 8 °C außen)
+
+
+def without_reading(sp: float, seen: dict | None, ts: int) -> tuple[int, str]:
+    """Sicherer Stellwert ohne Raumtemperatur (0.80.6): zu, solange der Raum nach dem letzten Messwert ``seen`` {t, ts} auch
+    bei schnellem Auskühlen noch über dem Soll liegt, sonst ``FALLBACK_PCT``. Bis 0.80.5 immer ``FALLBACK_PCT``: Am 24.12.2026
+    lief deshalb der Kessel an, obwohl der Raum 2,6 K über dem Soll lag. ``seen`` kann beim Merken schon ``STALE_S`` alt
+    gewesen sein – das zählt mit."""
+    if seen and seen["t"] - COOL_KH * (ts - seen["ts"] + STALE_S) / 3600 >= sp:
+        return 0, f"zuletzt {seen['t']:g} °C, sicher noch über {sp:g} °C: Ventil zu"
+    return FALLBACK_PCT, f"sicherer Wert {FALLBACK_PCT} %"
 
 
 def feedforward(model, sp: float, flow: float | None, t_out: float | None) -> float | None:

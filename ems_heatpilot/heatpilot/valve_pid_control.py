@@ -12,8 +12,9 @@ Für Räume mit Führung „ventilgeführt“ (``room_lead``, z. B. Shelly BLU T
    Raumtemperatur aus dem Raum (Zusatzsensor bzw. Thermostat), der Vorlauf aus HeatPilots Vorlauf-Ziel (seit 0.77.2,
    sonst gemessen – ``_heat_flow``). Der Öffnungs-Deckel kommt vom
    automatischen Abgleich (``balance_auto``), seit 0.70 mit der gelernten Wirkungsgrenze (``valve_range``, stündlich).
-   Ohne Raumtemperatur stellt HeatPilot nach ``valve_pid.BLIND_S`` einmal
-   den sicheren Wert ``FALLBACK_PCT`` (kein Frost, kein Überheizen) und wartet.
+   Ohne Raumtemperatur stellt HeatPilot nach ``valve_pid.BLIND_S`` den sicheren Wert und wartet: zu, solange der Raum
+   nach dem letzten Messwert sicher warm genug ist (0.80.6), sonst ``FALLBACK_PCT`` (kein Frost, kein Überheizen).
+   Vorher stößt HeatPilot das stille Thermostat an (``_nudge``).
 4. **Schreiben** nur über ``Control.set_valve`` (harte Schutzregeln in ``room_lead.check_valve_call``), nach den
    Schreibregeln ``valve_pid.decide``; die Nutzer-Pause der Steuerung hält auch diese Schiene an.
 
@@ -31,8 +32,8 @@ import json
 import logging
 import time
 
-from . import (balance_auto, fill_mode, guards, room_contacts, room_lead, room_learning, room_modes, valve_pid,
-               valve_range)
+from . import (balance_auto, fill_mode, guards, room_contacts, room_lead, room_learning, room_measurements, room_modes,
+               valve_pid, valve_range)
 from . import valve_command as vc
 from .values import num
 
@@ -43,6 +44,7 @@ HAND_HOLD_S = 3600  # fremde Hand am Ventil: so lange wartet HeatPilot
 HAND_GRACE_S = 120  # so lange nach dem eigenen Schreiben zählt eine Abweichung nicht als fremd
 BOOST_FREE_K = 1.0  # 0.80: von Hand so weit über der Raumtemperatur eingestellt – der Öffnungs-Deckel gilt nicht
 FLOW_TAU_S = 3600   # 0.80: so träge folgt die Vorsteuerung einem neuen Vorlauf-Ziel
+SEEN_EVERY_S = 600  # 0.80.6: letzte bekannte Raumtemperatur so oft merken, solange sie gleich bleibt
 RANGE_EVERY_S = 3600  # 0.70: Wirkungsgrenze der Ventile (``valve_range``) so oft neu lernen
 K_FAIL, K_HAND = "valve_pid_fail", "valve_pid_hand"
 ACT_SET, ACT_FAIL = "valve_set", "valve_check_failed"
@@ -57,6 +59,7 @@ class ValvePidControl:
         self.state: dict = carry.state if carry is not None else vc.migrate(dict(self.store.get(KV) or {}))
         self.pending: list[tuple] = []
         self.manual: list[tuple] = []  # 0.80: (Ventil, Zustand, Schalter „Manual mode“) einzuschalten
+        self.nudges: list[tuple] = []  # 0.80.6: (Ventil, Zustand, gleicher Wert) an stille Thermostate
         self.view: dict = {}
         self.stopped = False
         self._saved: str | None = None
@@ -90,7 +93,7 @@ class ValvePidControl:
         """Im 30-s-Takt: je Raum Hand, Prüfung, PID, Entscheidung – schreibt nichts, merkt für ``apply`` vor."""
         now = time.time() if now is None else now
         ts, rooms = int(now), self.rooms()
-        self.pending, self.manual = [], []
+        self.pending, self.manual, self.nudges = [], [], []
         self.calculations = {}
         self._clear_notes(ts)
         rst = self.state.setdefault("rooms", {})
@@ -111,6 +114,8 @@ class ValvePidControl:
                 self._fill(room, st, ts)
             else:
                 self._step_room(room, st, ts, loop, paused, managing, flow, t_out, obs)
+                if managing and not paused:
+                    self._nudge(room, st, ts)
         bal = self.state.setdefault("bal", {})
         balance_auto.observe(bal, obs, ts)
         if ts - int(bal.get("range_ts") or 0) >= RANGE_EVERY_S:  # 0.70
@@ -169,7 +174,7 @@ class ValvePidControl:
         opened = room_contacts.paused(self.eng, room)
         sp = room_contacts.FROST_C if opened else info.get("desired")
         reading = self.eng.room_reading(room)
-        temp = reading[1] if reading else None
+        temp = self._remember(st, reading[1] if reading else None, ts)
         active = sp is not None and not paused and managing
         stopping = opened and (temp is None or temp >= room_contacts.FROST_C)
         pid = {} if opened else st.get("pid", {})
@@ -190,7 +195,7 @@ class ValvePidControl:
         if temp is None and not stopping:
             st.pop("want", None)
             for valve, saved, current in valves:
-                self._blind(valve, saved, ts, current)
+                self._blind(valve, saved, ts, current, float(sp), st.get("seen"))
             if len(valves) > 1:
                 st["why"] = "keine Raumtemperatur"
             return
@@ -339,17 +344,41 @@ class ValvePidControl:
             self.notifier.problem(K_FAIL + ":" + valve.valve_pos, f"{msg}. HeatPilot sendet weiter alle "
                                   f"{vc.SLOW_S // 60} min. Batterie und Zigbee-Empfang prüfen.", ts)
 
-    def _blind(self, room, st: dict, ts: int, current: float | None) -> None:
-        """Keine Raumtemperatur: nach ``valve_pid.BLIND_S`` einmal den sicheren Wert stellen und warten."""
+    @staticmethod
+    def _remember(st: dict, temp: float | None, ts: int) -> float | None:
+        """Letzte bekannte Raumtemperatur im Zustand merken (für ``_blind``) – auch über einen Neustart."""
+        seen = st.get("seen")
+        if temp is not None and (not seen or seen["t"] != temp or ts - seen["ts"] >= SEEN_EVERY_S):
+            st["seen"] = {"t": temp, "ts": ts}
+        return temp
+
+    def _blind(self, room, st: dict, ts: int, current: float | None, sp: float, seen: dict | None) -> None:
+        """Keine Raumtemperatur: nach ``valve_pid.BLIND_S`` den sicheren Wert stellen (``valve_pid.without_reading``) und
+        warten. Aus „zu“ wird ``FALLBACK_PCT``, sobald der Raum unter dem Soll liegen könnte."""
         since = st.setdefault("blind", ts)
-        st["why"] = "keine Raumtemperatur – ohne Messwert stellt HeatPilot nicht"
+        safe, why = valve_pid.without_reading(sp, seen, ts)
+        st["why"] = f"keine Raumtemperatur – {'ohne Messwert stellt HeatPilot nicht' if safe else why}"
         chk = st.get("check")
         if ts - since < valve_pid.BLIND_S or ts < vc.hold(st) or current is None or (chk and ts < chk["due"]):
             return
-        if abs(current - valve_pid.FALLBACK_PCT) <= 1.0:
+        if abs(current - safe) <= 1.0 and (not chk or chk["value"] == safe):
             return
-        st["why"] = f"keine Raumtemperatur seit {(ts - since) // 60} min – sicherer Wert {valve_pid.FALLBACK_PCT} %"
-        self.pending.append((room, st, valve_pid.FALLBACK_PCT, st["why"]))
+        st["why"] = f"keine Raumtemperatur seit {(ts - since) // 60} min – {why}"
+        self.pending.append((room, st, safe, st["why"]))
+
+    def _nudge(self, room, st: dict, ts: int) -> None:
+        """Bald läuft der Messwert eines Thermostats ab (``room_measurements.SOON_S``) und das Ventil hat sonst nichts zu
+        tun: denselben Wert noch einmal vormerken. Der Befehl weckt das Thermostat, das Ventil bleibt stehen."""
+        devices = {d.get("valve_pos"): d for d in room.devices}
+        busy = {valve.valve_pos for valve, *_ in self.pending}
+        for valve, saved in vc.valves(room, st):
+            dev, current = devices.get(valve.valve_pos), self.current(valve)
+            quiet = dev is not None and room_measurements.silent(self.eng.states, dev, ts + room_measurements.SOON_S)
+            if (not vc.nudge_due(saved, quiet, ts) or current is None or saved.get("check") or ts < vc.hold(saved)
+                    or valve.valve_pos in busy):
+                continue
+            last = (saved.get("last") or {}).get("value")
+            self.nudges.append((valve, saved, last if last is not None and vc.near(current, last) else round(current)))
 
     # -------------------------------------------------------------- Schreiben
     async def step_now(self, now: float | None = None) -> int:
@@ -361,7 +390,8 @@ class ValvePidControl:
         """Vorgemerktes schreiben – nur über ``Control.set_valve``, Zahl der Schreibvorgänge."""
         pending, self.pending = self.pending, []
         manual, self.manual = self.manual, []
-        if not (pending or manual) or self.stopped or self.control is None:
+        nudges, self.nudges = self.nudges, []
+        if not (pending or manual or nudges) or self.stopped or self.control is None:
             return 0
         now = time.time() if now is None else now
         n = 0
@@ -390,8 +420,24 @@ class ValvePidControl:
             vc.sent(st, int(value), before, now)
             st.pop("hold_until", None)
             n += 1
+        for valve, st, value in nudges:
+            n += await self._send_nudge(valve, st, value, now)
         self._save()
         return n
+
+    async def _send_nudge(self, valve, st: dict, value: int, now: float) -> int:
+        """Gleicher Wert noch einmal – ohne Prüfung und ohne neuen Zeitpunkt in ``last``: Ein echter Stellbefehl wartet
+        deswegen nicht."""
+        if self.stopped:
+            return 0
+        tries = vc.nudged(st, now)
+        try:
+            await self.control.set_valve(valve.valve_pos, int(value), f"{valve.name}: Thermostat meldet lange nichts "
+                                         f"Neues – gleichen Wert neu gesendet ({tries}. Versuch)")
+        except Exception as err:  # noqa: BLE001 – nächster Versuch nach dem Abstand
+            log.warning("Ventil %s: nicht angestoßen (%s)", valve.name, err)
+            return 0
+        return 1
 
     # -------------------------------------------------------------- Anzeige
     def as_dict(self) -> dict:

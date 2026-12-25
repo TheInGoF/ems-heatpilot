@@ -1872,6 +1872,15 @@ Fehlt sie, zählt die letzte Aktualisierung oder Änderung. Ein eigener Messzeit
 HeatPilot das Alter nicht bestimmen. Fehlende, nicht verfügbare und unplausible Temperaturen
 scheiden sofort aus. Fenster und Türen dürfen tagelang denselben Zustand melden.
 
+**Stilles Thermostat (seit 0.80.6):** Über Zigbee2MQTT zeigt Home Assistant nur geänderte Werte. Ein Shelly TRV
+rundet auf 0,1 °C und schweigt in einem leeren, langsam auskühlenden Haus stundenlang. Deshalb schaut HeatPilot
+dann auf den Temperatursensor desselben Geräts (0,01 °C, meist jede Stunde neu). Meldet er weiter und passt sein Wert,
+gilt die Raumtemperatur als aktuell: keine Meldung, das Ventil regelt normal weiter. Voraussetzung ist, dass der
+Sensor am Gerät unter „Gerätetemperatur (Statistik)“ eingetragen ist.
+Schweigt auch der Sensor, stößt HeatPilot ein direkt geführtes Ventil nach 5½ Stunden an: Es sendet denselben Ventilwert
+noch einmal, dreimal alle 10 min, danach stündlich. Das Ventil bewegt sich dabei nicht. Erst wenn das Thermostat auch
+darauf nichts Neues meldet, kommt nach sechs Stunden die Meldung aufs Handy.
+
 Fallen der bevorzugte Fühler oder alle markierten Fühler aus, sucht HeatPilot im selben Raum
 zuerst nach anderen separaten Raumfühlern. Erst danach kommt der Raumregler zum Zug, dann die
 Heizkörperthermostate. Durchschnitt, Minimum und Maximum gelten auch für die Ersatzwerte.
@@ -1987,7 +1996,8 @@ In Home Assistant steht die Rechnung im Attribut `valve_calculation` des HeatPil
   Hand mehr als 1 K über der Raumtemperatur, gilt der Öffnungs-Deckel nicht – das Ventil geht gleich ganz auf.
   **Vorlauf-Ziel geglättet** (seit 0.80): Die Vorsteuerung folgt einem Sprung des Vorlauf-Ziels über 1 h – vorher sprang
   das Ventil mit jedem Wechsel des Kessel-Solls um bis zu 80 Punkte.
-  Ohne Raumtemperatur stellt HeatPilot nach 30 min einmal den **sicheren Wert 40 %** und wartet.
+  Ohne Raumtemperatur stellt HeatPilot nach 30 min einmal den **sicheren Wert** und wartet: **zu**, solange der Raum nach
+  dem letzten Messwert auch bei schnellem Auskühlen (0,3 °C je Stunde) noch über dem Soll liegt (seit 0.80.6), sonst **40 %**.
 - **Verspätete Rückmeldung oder Handeingriff?** Unter **Heizen → Raum → Geräte** steht für jedes Ventil
   der zuletzt gesendete Stellwert mit Uhrzeit. Meldet das Ventil innerhalb von 15 min genau einen früheren
   Stellwert desselben Ventils zurück, kann der Befehl verzögert angekommen sein. HeatPilot regelt weiter.
