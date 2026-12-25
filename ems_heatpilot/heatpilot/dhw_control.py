@@ -30,7 +30,8 @@ nutzt sie auch:
 7. Keine Zählsperre (seit 0.39): bei 1 K Änderung wird nach jeder Haltezeit geschrieben, egal wie oft am Tag.
 8. Leeres Haus (0.82, ``dhw_away``): einziger Wert unter dem Minimum ist ``LOW_C``. Zeigt der Kessel ihn bei der Prüfung
    nicht oder verlässt er ihn später von selbst, ist das kein Fehlschlag und kein fremder Schreiber: Der angezeigte Wert
-   ist der kleinste, den er annimmt (``low_floor``) – HeatPilot bleibt 7 Tage dabei, höchstens Minimum + Hysterese.
+   ist der kleinste, den er annimmt (``lowest``) – HeatPilot bleibt 7 Tage dabei, höchstens Minimum + Hysterese. Im
+   Protokoll steht er als „übernommen“ (0.83.1).
 9. Fällt HeatPilot aus, bleibt das letzte Soll stehen – deshalb sonst nie unter dem Minimum. Beim Zurückschalten auf
    aus/trocken wird nichts zurückgeschrieben (Hinweis: die HA-Automation ggf. wieder einschalten).
 
@@ -47,13 +48,13 @@ from __future__ import annotations
 import logging
 import time
 
-from . import plausibility
+from . import dhw_target, plausibility
 from .dhw_entity import entity_problem, suggest_entity, target_entity, write_blocked  # noqa: F401 – auch für Aufrufer
 from .dhw_rule import (CHECK_MAX_S, CHECK_S, CHECK_TOL_K, COUNT_WINDOW_S, EMS_FRESH_S, FOREIGN_MAX,  # noqa: F401
                        FOREIGN_WINDOW_S, HINT_AUTOMATION, HINT_FAILSAFE, HINT_S, HOLD_S, LOW_C, MAX_FAILS, STEP_K,
                        UNKNOWN, Decision, _c, decide, limits, unrounded, wish)
-from .dhw_status import (ACT_DRY, ACT_FAIL, ACT_FOREIGN, ACT_PAUSE, ACT_RESUME, ACT_WRITE, ACTIONS,  # noqa: F401
-                         LOG_NAME, LOG_ROOM, DhwStatus)
+from .dhw_status import (ACT_DRY, ACT_FAIL, ACT_FOREIGN, ACT_LOWEST, ACT_PAUSE, ACT_RESUME, ACT_WRITE,  # noqa: F401
+                         ACTIONS, LOG_NAME, LOG_ROOM, DhwStatus)
 from .discovery_roles import BOILER_ROLES
 from .values import flag, num
 
@@ -289,7 +290,7 @@ class DhwControl(DhwStatus):
         if ok:
             self._accepted(int(now), chk["value"])
         elif chk["value"] == LOW_C and seen is not None:
-            self._low_floor(int(now), seen)
+            self._lowest(int(now), seen)
         else:
             self._failed(int(now), chk["value"], f"nicht übernommen ({shown})")
         self._save()
@@ -302,14 +303,22 @@ class DhwControl(DhwStatus):
         if self.notifier is not None:
             self.notifier.solved(K_FAIL, f"Warmwasser-Soll wieder in Ordnung – {value} °C übernommen", ts)
 
-    def _low_floor(self, ts: int, seen: float) -> None:
+    def _lowest(self, ts: int, seen: float) -> None:
         """Der Kessel macht aus dem tiefen Soll fürs leere Haus einen anderen Wert (``seen``): als seinen kleinsten merken
-        (``dhw_away.low_set``) und als geschrieben ansehen, kein Fehlschlag."""
-        self.state["low_floor"] = {"ts": ts, "value": seen}
-        self.state["last"]["value"] = round(seen)
-        text = f"Kessel nimmt {LOW_C} °C nicht an, er zeigt {_c(seen)} °C – nächster Versuch in 7 Tagen"
-        self._log(ts, ACT_FAIL, LOW_C, text)
-        log.info("Warmwasser-Soll: %s", text)
+        (``dhw_away.low_set``) und als geschrieben ansehen. Kein Fehlschlag: Bleibt es dabei (``dhw_target.usable``),
+        steht er als übernommen im Protokoll – sonst, dass der Kessel nicht so tief geht."""
+        st = self.state
+        stays = dhw_target.usable(seen, self.eng._boiler("dhw_hyst_on"), self.eng.cfg)
+        st["lowest"] = {"ts": ts, "value": seen}
+        st["last"]["value"] = round(seen)
+        if stays:
+            st["last_check"] = {"ts": ts, "value": round(seen), "seen": seen, "ok": True,
+                                "shown": f"Kessel zeigt {_c(seen)} °C"}
+            action, value, text = ACT_LOWEST, seen, f"tiefer geht der Kessel nicht, geschrieben waren {LOW_C} °C"
+        else:
+            action, value, text = ACT_FAIL, LOW_C, f"Kessel zeigt {_c(seen)} °C – nächster Versuch in 7 Tagen"
+        self._log(ts, action, value, text)
+        log.info("Warmwasser-Soll %s °C %s (%s)", _c(value), "übernommen" if stays else "nicht übernommen", text)
 
     def _failed(self, ts: int, value: int, what: str) -> None:
         """Fehlschlag: Protokoll, Hinweis, Meldung (einmal je Ereignis); ab ``MAX_FAILS`` in Folge pausieren."""
@@ -360,7 +369,7 @@ class DhwControl(DhwStatus):
         if last and abs(current - last["value"]) <= CHECK_TOL_K:
             return
         if last and last["value"] == LOW_C and abs(seen - LOW_C) <= CHECK_TOL_K:
-            self._low_floor(ts, current)
+            self._lowest(ts, current)
             return
         st["foreign"] = [t for t in st.get("foreign") or [] if t > ts - HINT_S] + [ts]
         st["foreign_last"] = {"ts": ts, "from": seen, "to": current}

@@ -6,7 +6,7 @@ trotzdem über dem Minimum (rund 1,4 kWh am Tag) und desinfizierte ihn jede Woch
 * **Auskühlen** (``low_set``): Das Soll geht auf ``dhw_rule.LOW_C`` statt auf Minimum + Hysterese – der Kessel lädt dann
   praktisch nie, nur als Frostschutz. Rechtzeitig vor der Ankunft gilt wieder Komfort (``dhw_target``); ein kalter
   Speicher beginnt entsprechend früher (``cold``). Macht der Kessel aus dem Wert einen höheren (30 °C am 25.12.2026),
-  ist das sein kleinster: Er gilt dann im leeren Haus (0.82.1, ``low_floor``), nach ``LOW_RETRY_S`` ein neuer Versuch.
+  ist das sein kleinster: Er gilt dann im leeren Haus (0.82.1, ``lowest``), nach ``LOW_RETRY_S`` ein neuer Versuch.
 * **Desinfektion aussetzen** (``postpones``): Ist das Haus zum Termin seit mindestens ``EMPTY_S`` leer oder Urlaub,
   schaltet ``DisinfectControl`` nicht ein, sondern merkt den Termin vor (``owed``). Nachgeholt wird er, sobald jemand da
   und wach ist (``needed``, seit 0.83 nicht mehr schon vor der Ankunft: Unterwegs gehört der Kessel den Räumen, und
@@ -29,14 +29,14 @@ PAUSED = "im leeren Haus ausgesetzt, wird bei der Rückkehr nachgeholt"
 
 def low_set(eng, now: float) -> float | None:
     """Kleinstes Speicher-Soll fürs leere Haus: ``LOW_C``, sonst der Mindestwert der Entität bzw. der Wert, den der
-    Kessel zuletzt daraus gemacht hat (``low_floor``). None ohne Entität: Es gilt das Minimum."""
+    Kessel zuletzt daraus gemacht hat (``lowest``). None ohne Entität: Es gilt das Minimum."""
     ctl = getattr(eng, "dhw_control", None)
     if ctl is None or not ctl.entity_id:
         return None
     low = num(((eng.states.get(ctl.entity_id) or {}).get("attributes") or {}).get("min"))
-    floor = ctl.state.get("low_floor")
-    if floor and 0 <= now - floor["ts"] < LOW_RETRY_S:
-        return floor["value"]
+    lowest = ctl.state.get("lowest")
+    if lowest and 0 <= now - lowest["ts"] < LOW_RETRY_S:
+        return lowest["value"]
     return LOW_C if low is None else max(low, LOW_C)
 
 

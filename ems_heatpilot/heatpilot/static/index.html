@@ -1881,7 +1881,7 @@ const roomLogValue = (l) => ["disinfect_on", "valve_manual"].includes(l.action) 
 // Kessel-Zeilen (kind „boiler“, Name „Kessel“, BOILER_ACTION) – Vorlauf-Soll in °C, Heizbetrieb an/aus; seit 0.42 die
 // Zeilen der Desinfektion (kind „dhw“, Name „Desinfektion“) – eingeschaltet, sonst die höchste Speichertemperatur
 const DHW_ACTION = { set_value: "gesetzt", dry_run: "würde schreiben", check_failed: "nicht übernommen",
-  foreign: "fremde Änderung", paused: "pausiert", resumed: "wieder eingeschaltet",
+  foreign: "fremde Änderung", paused: "pausiert", resumed: "wieder eingeschaltet", lowest: "übernommen",
   disinfect_on: "eingeschaltet", disinfect_dry: "würde starten", disinfect_done: "gelungen",
   disinfect_failed: "nicht gelaufen", disinfect_missed: "verpasst", disinfect_aborted: "abgebrochen",
   disinfect_skipped: "übersprungen" };

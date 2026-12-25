@@ -2657,8 +2657,8 @@ Ist niemand zu Hause und keine Ankunft in Sicht, braucht niemand warmes Wasser:
   sofort wieder auf 70 °C, wenn der Speicher durchs Zapfen (auch ein Bad) unter 60 °C fällt. Danach gilt wieder der
   Komfortwert. Ganz halten kann er die 70 °C beim Zapfen nicht: 18 kW reichen dafür nur bis etwa 4 Liter pro Minute.
 - **Nimmt der Kessel 15 °C nicht an** (Prüfung 60 s nach dem Schreiben), ist das kein Fehler: Viele Kessel machen daraus
-  30 °C. Seit 0.82.1 bleibt es dann bei diesem Wert, und der Kessel lädt erst unter 25 °C (Hysterese 5 K). HeatPilot
-  vermerkt es im Protokoll und versucht die 15 °C nach 7 Tagen noch einmal. Der Wert liegt nie unter deinem Minimum und nie
+  30 °C. Seit 0.82.1 bleibt es dann bei diesem Wert, und der Kessel lädt erst unter 25 °C (Hysterese 5 K). Im
+  Protokoll steht „übernommen 30 °C (tiefer geht der Kessel nicht …)“; nach 7 Tagen versucht HeatPilot die 15 °C noch einmal. Der Wert liegt nie unter deinem Minimum und nie
   über Minimum + Hysterese. Lässt die Entität in Home Assistant keine 15 °C zu, gilt ihr kleinster Wert.
 
 Fällt HeatPilot aus, während das Haus leer ist, bleibt das tiefe Soll am Kessel stehen. Dann stellst du das

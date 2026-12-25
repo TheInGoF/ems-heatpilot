@@ -119,6 +119,11 @@ def _drop_set(low: float | None, h: float, cfg) -> int:
     return min(max(math.ceil(low), math.ceil(cfg.dhw_min_temp)), usual)
 
 
+def usable(low: float, hyst, cfg) -> bool:
+    """Gilt ein Kesselwert ``low`` im leeren Haus unverändert (Minimum … Minimum + Hysterese)?"""
+    return _drop_set(low, hysteresis(hyst)[0], cfg) == low
+
+
 def _base_why(now, someone_home, cfg) -> str:
     if someone_home is False:
         return "vor der Ankunft aufheizen"

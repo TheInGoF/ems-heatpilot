@@ -102,7 +102,7 @@ def test_boiler_accepts_the_low_setpoint(tmp_path):
     assert w38.step(eng, dc, t, 15) and ha.writes()[-1]["service_data"] == {"value": 15}
     w38.boiler(eng, 15)
     assert dc.verify(t + 61) and dc.state["last_check"]["ok"]
-    assert dhw_away.low_set(eng, t + 61) == LOW_C and "low_floor" not in dc.state
+    assert dhw_away.low_set(eng, t + 61) == LOW_C and "lowest" not in dc.state
     assert w38.step(eng, dc, t + 400, 50) and ha.writes()[-1]["service_data"] == {"value": 50}  # Rückkehr
 
 
@@ -113,7 +113,11 @@ def test_boiler_makes_30_of_it_and_that_stays(tmp_path):
     w38.step(eng, dc, t, 15)
     w38.boiler(eng, 30)                     # Kessel begrenzt von selbst
     assert dc.verify(t + 61)
-    assert dc.state["low_floor"] == {"ts": t + 61, "value": 30.0} and not dc.state.get("fails") and not dc.paused()
+    assert dc.state["lowest"] == {"ts": t + 61, "value": 30.0} and not dc.state.get("fails") and not dc.paused()
+    row = dc.as_dict(t + 70)["log"][0]        # 0.83.1: stand rot als „nicht übernommen 15 °C“ im Protokoll
+    assert (row["action"], row["value"]) == ("lowest", 30.0)
+    assert row["reason"] == "tiefer geht der Kessel nicht, geschrieben waren 15 °C"
+    assert dc.state["last_check"]["ok"] and dc.state["last_check"]["value"] == 30
     asyncio.run(eng.notifier.flush())
     assert not ha.notes() and not eng.notifier.open_keys()
     assert dhw_away.low_set(eng, t + 6 * DAY) == 30 and dhw_away.low_set(eng, t + 8 * DAY) == LOW_C
@@ -131,6 +135,7 @@ def test_boiler_that_ignores_the_low_setpoint_gets_the_usual_one(tmp_path):
     w38.boiler(eng, 50)
     assert w38.step(eng, dc, t, 15)
     assert dc.verify(t + 61) and dhw_away.low_set(eng, t + 61) == 50  # zeigt weiter 50 °C
+    assert dc.as_dict(t + 70)["log"][0]["action"] == "check_failed" and not dc.state["last_check"]["ok"]
     assert rec(model(), NOW, False, None, CFG, hyst=-5, low=50)["target"] == 35
     assert w38.step(eng, dc, t + 400, 35) and ha.writes()[-1]["service_data"] == {"value": 35}
 
@@ -144,7 +149,7 @@ def test_boiler_that_drops_the_low_setpoint_later_is_no_foreign_writer(tmp_path)
     w38.step(eng, dc, t + 400, 15)
     w38.boiler(eng, 40)
     w38.step(eng, dc, t + 700, 15)
-    assert dc.state["low_floor"] == {"ts": t + 700, "value": 40.0} and not dc.state.get("foreign")
+    assert dc.state["lowest"] == {"ts": t + 700, "value": 40.0} and not dc.state.get("foreign")
     w38.boiler(eng, 45)                     # danach zählt eine fremde Änderung wieder
     dc.state.pop("check", None)
     w38.step(eng, dc, t + 730, 35)

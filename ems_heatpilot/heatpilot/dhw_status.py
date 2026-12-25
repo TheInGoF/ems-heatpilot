@@ -23,9 +23,9 @@ from .values import local
 log = logging.getLogger(__name__)
 
 # Protokoll (control_log): Aktionen der Warmwasser-Zeilen; Zeile ohne Entität unter LOG_ROOM
-ACT_WRITE, ACT_DRY, ACT_FAIL, ACT_FOREIGN, ACT_PAUSE, ACT_RESUME = (
-    "set_value", "dry_run", "check_failed", "foreign", "paused", "resumed")
-ACTIONS = (ACT_WRITE, ACT_DRY, ACT_FAIL, ACT_FOREIGN, ACT_PAUSE, ACT_RESUME)
+ACT_WRITE, ACT_DRY, ACT_FAIL, ACT_FOREIGN, ACT_PAUSE, ACT_RESUME, ACT_LOWEST = (
+    "set_value", "dry_run", "check_failed", "foreign", "paused", "resumed", "lowest")
+ACTIONS = (ACT_WRITE, ACT_DRY, ACT_FAIL, ACT_FOREIGN, ACT_PAUSE, ACT_RESUME, ACT_LOWEST)
 LOG_ROOM, LOG_NAME = "dhw", "Warmwasser-Soll"
 
 

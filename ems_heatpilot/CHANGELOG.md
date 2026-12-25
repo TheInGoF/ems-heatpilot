@@ -2,6 +2,9 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.83.1
+- **Protokoll berichtigt:** Nimmt der Kessel im leeren Haus statt 15 °C nur 30 °C an, steht dort jetzt „übernommen 30 °C“. Bisher erschien das rot als „nicht übernommen 15 °C“, obwohl alles in Ordnung war.
+
 ## 0.83.0
 - **Spülphase nach langer Abwesenheit:** Ist die nachgeholte Desinfektion fertig, schickt HeatPilot „jetzt die Leitungen spülen“. In den nächsten 3 Stunden heizt der Kessel einmal sofort wieder auf 70 °C, wenn der Speicher beim Spülen oder Baden unter 60 °C fällt.
 - **Desinfektion erst, wenn jemand da ist:** Auf der Heimfahrt heizt der Kessel nur die Räume und das Warmwasser auf Komfort. Bisher konnte die nachgeholte Desinfektion schon vor der Ankunft starten.
