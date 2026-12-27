@@ -2,6 +2,9 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.84.5
+- **Zwei Personen im selben Auto:** Der Abgleich der beiden Handys gilt nur noch, wenn beide in der letzten Stunde denselben Weg hatten. Zufällig gleich weit weg zu sein, reicht nicht mehr.
+
 ## 0.84.4
 - **Ankunft laut GPS:** HeatPilot rechnet nie mehr mit über 130 km/h (Luftlinie), auch nicht nach einem Sprung oder einem falschen Standort. Hat ein Handy lange nichts gemeldet, zählt der Sprung über bis zu eine Stunde.
 - **Zwei Personen im selben Auto:** Sind beide gleich weit weg, gilt die Ankunft des Handys, das öfter neue Standorte meldet. Ein Handy im Stromsparmodus löst so kein Vorheizen mehr aus.

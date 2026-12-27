@@ -6,8 +6,8 @@ Speicher und Räume einmal für niemanden). Dagegen helfen drei Regeln:
 
 * Ein Sprung zählt über die ganze Zeit seit der letzten neuen Position, höchstens über ``LOOK_BACK_S`` (0.84.2).
 * Schneller als ``MAX_KMH`` ist niemand (0.84.4) – auch nicht nach einem einzelnen falschen Standort.
-* Sind zwei Personen gleich weit weg, fahren sie wohl zusammen: Es gilt das Handy mit den meisten neuen Positionen
-  (``same_car``, 0.84.4).
+* Hatten zwei Personen in der letzten Stunde denselben Weg (``_same_route``, 0.84.5), fahren sie wohl zusammen: Es gilt
+  das Handy mit den meisten neuen Positionen (``same_car``, 0.84.4).
 """
 
 from __future__ import annotations
@@ -18,7 +18,8 @@ WINDOW_S = 900        # Regression über so viele Sekunden
 LOOK_BACK_S = 3600    # so weit zurück zählt die Zeit ohne neue Position, und so lange werden neue Positionen gezählt
 MAX_KMH = 130.0       # schneller nähert sich niemand (Luftlinie)
 SAME_KM = 0.5         # so wenig Unterschied ist GPS-Schwankung, keine neue Position
-TOGETHER_KM = 2.0     # so nah beieinander liegen die Entfernungen, wenn zwei zusammen fahren
+ROUTE_KM = 5.0        # so nah beieinander liegen die Entfernungen auf demselben Weg (ein Handy meldet später) …
+ROUTE_MIN_KM = 10.0   # … und so weit müssen beide dabei gefahren sein
 
 
 def capped(kmh: float) -> float:
@@ -65,15 +66,25 @@ def _news(learner, now: datetime) -> int:
     return sum(abs(b - a) > SAME_KM for a, b in zip(kms, kms[1:]))
 
 
+def _same_route(p, q, now: datetime) -> bool:
+    """Hatten beide in der letzten Stunde denselben Weg? Verglichen wird die Entfernung von zu Hause am Anfang und bei
+    jeder neuen Position von ``p``; dazwischen kann dessen Handy geschwiegen haben. Ohne Fahrt kein gemeinsamer Weg."""
+    other = dict(q.track)
+    pts = [(t, d) for t, d in p.track if (now - t).total_seconds() <= LOOK_BACK_S and t in other]
+    new = pts[:1] + [b for a, b in zip(pts, pts[1:]) if abs(b[1] - a[1]) > SAME_KM]
+    kms = [d for _, d in new]
+    return (len(new) > 1 and max(kms) - min(kms) >= ROUTE_MIN_KM
+            and all(abs(d - other[t]) <= ROUTE_KM for t, d in [*new, pts[-1]]))
+
+
 def same_car(learners: list, etas: list[dict], now: datetime) -> list[dict]:
-    """GPS-Ankünfte (``PersonLearner.eta``) abgleichen: Ist jemand gleich weit weg und meldet öfter neue Positionen, gilt
+    """GPS-Ankünfte (``PersonLearner.eta``) abgleichen: Hatte jemand denselben Weg und meldet öfter neue Positionen, gilt
     dessen Ankunft auch für den anderen – kommt der nicht näher, zählt keine der beiden. Gewohnheiten bleiben."""
     out = []
     for p, e in zip(learners, etas):
-        if e["source"] == "gps" and p.dist_km is not None:
-            mates = [(_news(q, now), i) for i, q in enumerate(learners)
-                     if q.dist_km is not None and abs(q.dist_km - p.dist_km) <= TOGETHER_KM]
-            news, best = max(mates)
+        if e["source"] == "gps":
+            news, best = max(((_news(q, now), i) for i, q in enumerate(learners) if q is not p and _same_route(p, q, now)),
+                             default=(0, None))
             if news > _news(p, now):
                 e = etas[best] if etas[best]["source"] == "gps" else {**e, "eta": None}
         out.append(e)

@@ -106,7 +106,6 @@ def test_nobody_is_faster_than_130():
 
 def rider(kms, eta_min, source="gps"):
     p = PersonLearner(person="x")
-    p.dist_km = kms[-1]
     p.track.extend((START + i * STEP, km) for i, km in enumerate(kms))
     eta = None if eta_min is None else START + timedelta(minutes=eta_min)
     return p, {"eta": eta, "source": source if eta else None}
@@ -125,6 +124,22 @@ def test_two_people_in_one_car_arrive_together():
     assert etas(rider(often, 100), rider(seldom, 40, "gewohnheit")) == [100, 40]        # Gewohnheit bleibt
     assert etas(rider([82] * 7, None), rider(often, 60)) == [None, 60]      # einer steht, der andere fährt vorbei
     assert etas(rider(often, 60)) == [60]
+
+
+def test_only_the_same_route_counts_as_one_car():
+    """0.84.5 (Ingo: „nur wenn die beiden Personen scheinbar die gleiche Route haben“)."""
+    now = START + 6 * STEP
+
+    def same(p, q):
+        return approach._same_route(rider(p, None)[0], rider(q, None)[0], now)
+    often = [115, 109, 103, 97, 91, 86, 82]
+    assert same([115, 115, 115, 115, 115, 115, 81.5], often)                # am Anfang und nach dem Sprung gleich
+    assert same([115, 115, 106, 106, 106, 89, 82], often)                   # dazwischen etwas später gemeldet
+    assert not same([98, 98, 98, 98, 98, 98, 81.5], often)                  # von woanders gekommen, jetzt gleich weit weg
+    assert not same([115, 115, 90, 90, 90, 90, 81.5], often)                # unterwegs ganz woanders
+    assert not same([115, 115, 115, 115, 115, 115, 70], often)              # jetzt nicht am selben Ort
+    assert not same([82] * 7, [82, 81, 82, 81, 82, 81, 82])                 # beide an einem Ort, niemand fährt
+    assert not same([], often)
 
 
 def test_real_charging_time_needs_a_charge_from_that_cold_tank():
