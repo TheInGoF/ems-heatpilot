@@ -2,6 +2,11 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.84.2
+- **Heizlauf im leeren Haus:** Die Ventile bleiben jetzt ganz offen, bis jeder Raum sein Soll erreicht hat. Bisher war schon bei 40 °C Vorlauf Schluss, oder die Ventile drosselten mitten im Aufheizen – dann schaltete der Kessel ab, obwohl der kälteste Raum noch zu kalt war.
+- **Behoben:** Eine Fahrt zu einem anderen Ziel heizte Speicher und Räume, obwohl niemand heimkam. Zwei Ursachen: HeatPilot rechnete für den kalten Speicher mit einer Stunde Ladezeit, gebraucht werden rund 25 Minuten. Und ein Handy, das eine halbe Stunde nichts gemeldet hatte, sah nach seinem Sprung viel zu schnell aus.
+- **Warmwasser vor der Ankunft** startet jetzt später: Es zählt, wie lange der Kessel aus einem ähnlich kalten Speicher wirklich gebraucht hat, plus 15 Minuten Puffer. Bis dahin gehört der Kessel den Räumen, die brauchen länger. Auf dem echten Heimweg ist das Wasser weiter rechtzeitig warm.
+
 ## 0.84.1
 - **Behoben:** Der gemeinsame Heizlauf im leeren Haus brach sich selbst ab. Wird der Heizkörper warm, zieht er kalte Bodenluft am Thermostat vorbei, und die Anzeige fällt kurz. HeatPilot hielt den Raum dann für zu kalt und ging zurück zur gewohnten Regelung. Jetzt läuft der Heizlauf weiter, erst ab 2,5 °C unter Soll greift die Sicherheit.
 

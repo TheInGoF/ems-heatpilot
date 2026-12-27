@@ -32,6 +32,7 @@ from __future__ import annotations
 import math
 from datetime import datetime, timedelta
 
+from . import dhw_lead
 from .dhw import HIT_THRESHOLD, slot_of
 from .dhw_disinfect import planned_for
 from .dhw_rule import LOW_C
@@ -40,6 +41,7 @@ from .values import num
 HYST_ASSUMED_K = 5.0  # Einschalthysterese, wenn der Kessel keine meldet
 HYST_HINT_K = 5.0     # größer: Hinweis, dass eine kleinere Hysterese Bereitschaftsverlust spart
 BUFFER_H = 0.5        # Puffer zur Aufheizdauer vor Ankunft (0.46.2: 1 h war zu früh)
+ARRIVE_BUFFER_H = 0.25  # … wenn die echte Ladedauer bekannt ist: Die Räume brauchen den Kessel davor (0.84.2)
 HEAT_GAP_H = 5 / 60   # nachts: Warmwasser so lange vor dem Heizstart fertig (0.68)
 DRAW_AHEAD_H = 1.0    # Zapfungen mindestens so weit voraus sehen (0.46.2)
 AWAY, VACATION, NIGHT, OPEN = "niemand zu Hause", "Urlaub", "Nacht", "offen"
@@ -162,7 +164,7 @@ def recommend(model, now: datetime, someone_home: bool | None, next_arrival: dat
               unknown_from: datetime | None = None, current_set: float | None = None,
               disinfect_h: float | None = None, hyst=None, vacation: bool = False, temp: float | None = None,
               heat_start: datetime | None = None, low: float | None = None,
-              cold: float | None = None) -> dict:
+              cold: float | None = None, seen=None) -> dict:
     """Empfohlenes Warmwasser-Soll jetzt (``target``) und die Temperatur, über der der Speicher bleibt (``hold``).
 
     ``hyst``: Einschalthysterese des Kessels (``dhw_hyst_on``, Vorzeichen egal), None = unbekannt.
@@ -170,14 +172,16 @@ def recommend(model, now: datetime, someone_home: bool | None, next_arrival: dat
     ``disinfect_h``: Ladedauer der Desinfektion zum Termin (``dhw_disinfect.ready_hours``).
     ``temp``/``heat_start`` (0.68): Speichertemperatur jetzt und frühester Heizstart – nachts fertig kurz davor.
     ``low``/``cold`` (0.82, ``dhw_away.options``): kleinstes Soll im leeren Haus, Temperatur des Speichers unter dem
-    Minimum.
+    Minimum. ``seen`` (0.84.2, ``dhw_lead.seen``): gespeicherte Ladungen, vor der Ankunft zählt deren echte Dauer.
     """
     h, assumed = hysteresis(hyst)
     comfort = cfg.dhw_comfort_temp + model.comfort_margin
     rate = max(model.charge_rate_kh, 5.0)
     horizon = (capped(comfort, cfg) - (cfg.dhw_min_temp if cold is None else cold)) / rate + BUFFER_H
     charge_h = max(capped(comfort, cfg) - (cfg.dhw_min_temp if temp is None else temp), 0.0) / rate
-    drop = _drop(now, someone_home, next_arrival, cfg, horizon, unknown_from, vacation, charge_h, heat_start)
+    real_h = dhw_lead.load_hours(seen, cfg.dhw_min_temp if cold is None else cold, capped(comfort, cfg))
+    arrive_h = horizon if real_h is None else min(horizon, real_h + ARRIVE_BUFFER_H)
+    drop = _drop(now, someone_home, next_arrival, cfg, arrive_h, unknown_from, vacation, charge_h, heat_start)
     if drop == OPEN:
         keep = round(current_set) if current_set is not None else capped(cfg.dhw_comfort_temp, cfg)
         keep = max(keep, setpoint(cfg.dhw_min_temp, h, cfg))

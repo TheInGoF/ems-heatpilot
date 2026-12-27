@@ -91,6 +91,7 @@ def test_one_joint_run_from_the_first_cold_room_to_the_flow_goal(tmp_path):
     assert h.phase == "open" and h.target.heating is False  # der Kessel wartet auf die Ventile
     h.step(30)
     assert h.phase == "heat" and (h.target.heating, h.target.flow) == (True, 35)
+    h.temps(16.0, 16.1, 17.0)               # jeder Raum am Soll: Schluss am Endwert
     for sec, ist, soll in ((60, 30, 35), (120, 33.2, 37), (180, 36, 39), (210, 35, 39), (240, 39.5, 40)):
         h.boiler(ist)
         h.step(sec)
@@ -98,6 +99,7 @@ def test_one_joint_run_from_the_first_cold_room_to_the_flow_goal(tmp_path):
     assert h.target.boost_k == h.target.stall_k == 0
     h.boiler(40)
     assert h.step(270) == {} and h.phase == "after" and h.target.heating is False  # nicht erst bei 45 °C
+    h.temps(15.5, 15.8, 17.0)
     assert h.step(840) == {}                # Restwärme geht noch in die Räume
     assert h.step(870) == {0: 0, 1: 0} and h.phase == "wait"
     assert h.step(270 + 1770) == {}         # noch kalt, aber erst nach der Pause wieder
@@ -110,7 +112,7 @@ def test_warm_rooms_close_during_the_run_and_the_last_one_ends_it(tmp_path):
     h = Home(tmp_path)
     h.heating()
     h.boiler(33)
-    h.temps(15.9, 16.5, 17.0)
+    h.temps(16.0, 16.5, 17.0)
     assert h.step(60) == {1: 0} and h.phase == "heat"
     h.temps(16.5, 16.5, 17.0)
     assert h.step(90) == {0: 0} and h.phase == "after" and h.target.heating is False
@@ -134,6 +136,7 @@ def test_hot_water_left_in_the_boiler_is_not_the_goal(tmp_path):
     h.step(60)
     assert h.phase == "heat"                # Brenner lief in diesem Lauf noch gar nicht
     h.boiler(45)
+    h.temps(16.0, 16.0, 17.0)
     for sec in (90, 180, 240):
         h.step(sec)
         assert h.phase == "heat"
@@ -212,49 +215,55 @@ def test_usual_control_takes_over(tmp_path, change):
     assert away_run.opening(h.eng, h.eng.found.rooms[0]) is None
 
 
-def test_after_a_cold_spell_the_run_leads_again_only_near_the_setpoint(tmp_path):
-    h = Home(tmp_path, temps=(14.9, 15.8, 17.0))
-    for sec, temp, phase in ((0, 14.9, None), (30, 15.2, None), (60, 15.4, None), (90, 15.5, "open")):
+def test_after_a_cold_spell_the_run_leads_again(tmp_path):
+    h = Home(tmp_path, temps=(13.4, 15.8, 17.0))
+    for sec, temp, phase in ((0, 13.4, None), (30, 14.4, None), (60, 14.5, "open")):
         h.temps(temp, 15.8, 17.0)
         h.step(sec)
         assert h.phase == phase
 
 
-def test_draft_at_the_radiator_does_not_stop_the_run(tmp_path):
-    """0.84.1: Anzeige der Küche nach dem Öffnen wie am 23.12.2026 (erst 0,9 K tiefer, nach 1 h wie vorher)."""
-    h = Home(tmp_path)
-    h.heating()
-    for minute, temp in ((5, 15.2), (13, 14.8), (21, 14.6), (29, 14.6)):
-        h.temps(temp, 15.9, 17.0)
-        h.boiler(30 + minute / 5)
-        h.step(minute * 60)
-        assert h.phase == "heat" and h.target.heating, minute
-    h.boiler(40)
-    h.step(1800)
-    end = away_run.state(h.eng)["end"] - T0
-    assert h.phase == "after" and end == 1800
-    for sec, temp in ((end + 600, 14.8), (end + 1860, 14.9), (end + 2400, 14.9)):  # Pause um, Fühler noch zu tief
-        h.temps(temp, 15.9, 17.0)
-        h.step(sec)
-        assert h.phase == "wait" and not h.target.heating, sec
-    h.temps(15.2, 15.9, 17.0)               # erholt, aber unter dem Startwert: der nächste Lauf
-    h.step(end + 2700)
-    assert h.phase == "open"
+def test_a_cold_room_from_an_older_version_starts_the_run_at_once(tmp_path):
+    h = Home(tmp_path, temps=(15.0, 15.8, 17.0))
+    h.eng.store.put(away_run.KV, {"cold": True, "end": None})
+    assert h.step(0) == {0: 100, 1: 100} and h.phase == "open"
 
 
-def test_a_room_still_cold_an_hour_after_the_run_gets_the_usual_control(tmp_path):
+def test_all_valves_stay_open_until_every_room_reaches_its_setpoint(tmp_path):
+    """0.84.2 (Ingo: „Er darf die Räume während des Hochheizens nicht abregeln“): gemessene Anzeigen
+    – erst 0,8 K tiefer, dann langsam hoch; der Lauf endet erst, wenn auch der kälteste Raum sein Soll hat."""
+    h = Home(tmp_path)
+    h.heating((15.5, 16.0, 16.2))
+    for minute, cold, warm, flow, soll in ((5, 15.2, 15.8, 34, 37), (12, 14.9, 15.7, 40.4, 44), (20, 14.7, 15.9, 42, 45),
+                                           (35, 15.1, 16.2, 44, 45), (50, 15.6, 16.6, 44, 45), (60, 15.9, 16.9, 43, 45)):
+        h.temps(cold, warm, warm)
+        h.boiler(flow)
+        assert h.step(minute * 60) == {}, minute    # kein Ventil bewegt sich
+        assert (h.phase, h.target.heating, h.target.flow) == ("heat", True, soll), minute
+        assert h.target.reason.endswith("bis jeder Raum sein Soll hat")
+    h.temps(16.0, 17.0, 17.0)               # die warmen Räume schließen 1 K über dem Soll
+    h.step(3630)
+    assert h.phase == "after" and h.target.heating is False
+    assert h.eng.store.query("SELECT text FROM boiler_events")[-1]["text"].endswith("Vorlauf 40 °C erreicht")
+
+
+def test_run_ends_if_the_boiler_switches_itself_off(tmp_path):
     h = Home(tmp_path)
     h.heating()
-    h.temps(14.6, 15.9, 17.0)
-    h.boiler(40)
+    h.boiler(35)
     h.step(60)
-    h.step(240)
-    end = away_run.state(h.eng)["end"] - T0
-    h.step(end + 600)
-    h.step(end + away_run.SETTLE_S - 30)
+    h.boiler(35, False)
+    h.step(300)
+    assert h.phase == "heat"                # noch nicht am Endwert: der Kessel kommt gleich wieder
+    h.boiler(50, False)
+    h.step(330)
+    assert h.phase == "after"
+    h.temps(14.9, 15.9, 17.0)
+    h.step(960)
+    h.step(330 + away_run.PAUSE_S - 30)
     assert h.phase == "wait"
-    h.step(end + away_run.SETTLE_S)
-    assert h.phase is None and away_run.demand(h.eng) is None
+    h.step(330 + away_run.PAUSE_S)
+    assert h.phase == "open"                # nach der Pause weiter, nicht mit der gewohnten Regelung
 
 
 def test_pump_keeps_running_between_runs_if_set(tmp_path):
@@ -280,7 +289,7 @@ def test_goal_rises_with_frost_and_respects_the_limits(tmp_path):
         assert away_run.goal(h.eng) == goal
     h.eng.cfg.max_flow_temp = 42
     h.step(30)
-    assert away_run.goal(h.eng) == 42
+    assert away_run.goal(h.eng) == 42 and away_run.goal(h.eng, away_run.HOLD_C) == 42
 
 
 def test_boiler_target_without_away_run_is_unchanged(tmp_path):

@@ -330,7 +330,8 @@ Unter den Grafen steht je gewählter Person:
   erwarteter Ankunft samt Quelle (GPS-Annäherung oder Gewohnheit). Als
   GPS-Annäherung zählt nur, wer mindestens halb so schnell wie das gelernte
   Heimfahrt-Tempo näher kommt oder seit Beginn der Annäherung mindestens 2 km
-  näher ist – GPS-Schwankung am Arbeitsplatz ergibt keine Ankunft. Seit 0.69 zur Unzeit nur eine erkannte
+  näher ist – GPS-Schwankung am Arbeitsplatz ergibt keine Ankunft. Meldet ein Handy lange nichts und springt dann,
+  zählt der Sprung über die ganze Zeit seit der letzten neuen Position (seit 0.84.2). Seit 0.69 zur Unzeit nur eine erkannte
   Heimfahrt: Läge die GPS-Ankunft über 2 h vor der gewohnten Heimkehr, ist Näherkommen oft nur die Fahrt zum nächsten
   Ziel (von Baustelle zu Baustelle) – bis die Heimfahrt erkannt ist, gilt die Gewohnheit.
 - **Lange weg:** Wer länger als 72 h weg ist (oder länger als 24 h und dabei über
@@ -2051,17 +2052,20 @@ die Räume dann nur noch gemeinsam:
 2. **Öffnen:** Alle Räume, die weniger als 0,5 K über dem Soll liegen, öffnen ganz. Der Kessel wartet auf die Ventile.
 3. **Heizen:** Endwert ist ein niedriger Vorlauf von **40 °C** (unter 0 °C außen 1 K mehr je Grad, höchstens 50 °C und
    nie über deiner Obergrenze). Das Vorlauf-Soll liegt dabei immer nur 3 K über dem gemessenen Vorlauf und steigt mit
-   ihm, mindestens 35 °C. So hat der Kessel keinen Grund, die Leistung zu steigern. Hat der Vorlauf den Endwert erreicht,
-   ist Schluss. Ein Raum, der warm genug ist, schließt schon vorher, ein schneller Raum etwas früher.
+   ihm, mindestens 35 °C. So hat der Kessel keinen Grund, die Leistung zu steigern. Schluss ist, wenn der Vorlauf den
+   Endwert erreicht hat **und jeder Raum sein Soll** (seit 0.84.2). Fehlt noch einem Raum Wärme, läuft der Kessel weiter,
+   mit höchstens 5 °C mehr Vorlauf und längstens 90 min. **Die Ventile bleiben dabei ganz offen:** Gedrosselt nähmen die
+   Räume zu wenig Wärme ab, und der Kessel schaltete ab, bevor der kälteste Raum warm ist. Ein warmer Raum schließt
+   solange erst 1 K über seinem Soll, sonst 0,5 K darüber, ein schneller Raum etwas früher.
 4. **Restwärme:** Die Ventile bleiben noch 10 min offen. Bis zum nächsten Heizlauf vergehen mindestens 30 min.
 
 Der Raum pendelt damit um sein Soll, statt dass der Kessel ihn mit vielen kurzen Läufen genau hält. Jeder Heizlauf steht
 im Anlagen-Protokoll („Heizlauf fertig nach 14 min – Vorlauf 40 °C erreicht“).
 
 **Die gewohnte Regelung übernimmt sofort**, wenn jemand kommt oder vorgeheizt wird, ein Raum oder Ventil von Hand gestellt
-ist, eine Raumtemperatur fehlt oder ein Raum mehr als 1 K unter sein Soll fällt. Im Heizlauf und bis 1 h danach gilt das
-erst ab 2,5 K (seit 0.84.1): Wird der Heizkörper warm, zieht er kalte Bodenluft am Thermostat vorbei, und dessen Anzeige
-fällt erst einmal, obwohl der Raum wärmer wird. Ein Raumfühler abseits des Heizkörpers zeigt das nicht. Voraussetzungen: „HeatPilot steuert“,
+ist, eine Raumtemperatur fehlt oder ein Raum mehr als 2,5 K unter sein Soll fällt. Der Abstand ist so groß, weil die
+Anzeige am Thermostat nach dem Öffnen erst einmal um bis zu 1 K fällt, obwohl der Raum wärmer wird; nach etwa einer Stunde
+ist sie wieder oben. Ein Raumfühler abseits des Heizkörpers zeigt das nicht. Voraussetzungen: „HeatPilot steuert“,
 „Kessel über HeatPilot“ und direkt geführte Ventile in allen Räumen, die mitmachen.
 
 ## Räume wechseln (z. B. Tado-Cloud → HomeKit)
@@ -2648,8 +2652,10 @@ Ist niemand zu Hause und keine Ankunft in Sicht, braucht niemand warmes Wasser:
 - **Speicher:** HeatPilot setzt das Soll auf **15 °C**. Der Kessel lädt dann nicht mehr nach, der Speicher kühlt langsam
   auf Raumtemperatur ab. 15 °C ist der einzige Wert unter deinem Minimum und dient nur noch als Frostschutz.
 - **Vor der Ankunft** (Heimfahrt laut GPS, Gewohnheit oder Urlaubsende) heizt HeatPilot wieder auf Komfort – bei kaltem
-  Speicher entsprechend früher. Kommt jemand unerwartet, lädt der Kessel sofort; von 18 auf 40 °C dauert das bei einer
-  Ladegeschwindigkeit von 18 K/h rund 70 min.
+  Speicher entsprechend früher. Seit 0.84.2 zählt dafür, wie lange der Kessel aus einem ähnlich kalten Speicher schon
+  einmal gebraucht hat (die längste der letzten fünf Ladungen, plus 15 min Puffer) – so heizt er davor möglichst lange die Räume. Die gelernte Ladegeschwindigkeit
+  stammt aus kurzen Nachladungen und ist für einen kalten Speicher viel zu klein; sie gilt nur noch, wenn eine solche
+  Ladung fehlt. Kommt jemand unerwartet, lädt der Kessel sofort.
 - **Desinfektion:** Ist das Haus zum Termin seit mindestens 24 h leer oder Urlaub eingetragen, setzt HeatPilot sie aus.
   Es holt sie nach, sobald jemand zu Hause und wach ist (seit 0.83 nicht mehr schon vor der Ankunft – unterwegs heizt der
   Kessel die Räume und das Warmwasser auf Komfort), und schickt dazu eine Mitteilung: **Das Wasser wird dann

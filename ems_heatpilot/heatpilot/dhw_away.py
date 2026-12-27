@@ -17,6 +17,7 @@ Nur Regeln, schreibt nichts.
 
 from __future__ import annotations
 
+from . import dhw_lead
 from .dhw_rule import LOW_C
 from .dhw_target import VACATION
 from .values import num
@@ -46,10 +47,11 @@ def owed(eng) -> dict | None:
 
 
 def options(eng, now: float) -> dict:
-    """Angaben für ``dhw_target.recommend`` (Takt und Vorschau): kleinstes Soll und
-    Speichertemperatur, wenn er unter das Minimum ausgekühlt ist."""
+    """Angaben für ``dhw_target.recommend`` (Takt und Vorschau): kleinstes Soll, Speichertemperatur, wenn er unter das
+    Minimum ausgekühlt ist, und die gespeicherten Ladungen (0.84.2, ``dhw_lead``)."""
     tank = num(eng._boiler("dhw_temp"))
-    return {"low": low_set(eng, now), "cold": tank if tank is not None and tank < eng.cfg.dhw_min_temp else None}
+    return {"low": low_set(eng, now), "cold": tank if tank is not None and tank < eng.cfg.dhw_min_temp else None,
+            "seen": dhw_lead.seen(eng, now)}
 
 
 def _empty_since(eng) -> float | None:

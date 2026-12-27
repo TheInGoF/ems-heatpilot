@@ -18,6 +18,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from . import approach
+
 SLOTS_PER_DAY = 96
 SLOT_MIN = 15
 
@@ -30,7 +32,6 @@ REVERSAL_KM = 3.0        # danach wieder so viel weiter weg = Kehrtwende, Abbruc
 STALL_MIN = 45           # so lange ohne Fortschritt (Rast) = Abbruch
 MAX_GAP_MIN = 20         # größere Lücken in den GPS-Daten unterbrechen die Serie
 MOVE_KMH = 3.0           # darunter gilt man als „steht“ (GPS-Schwankung)
-SPEED_WINDOW_S = 900     # Annäherungstempo: Regression über so viele Sekunden
 # GPS-Ankunft nur bei echter Annäherung: seit Beginn so viel näher (deutlich über der GPS-Schwankung)
 # oder mindestens so schnell im Verhältnis zum gelernten Heimfahrt-Tempo
 APPROACH_MIN_KM = 4 * JITTER_KM
@@ -370,18 +371,7 @@ class PersonLearner:
 
     def approach_speed_now(self, now: datetime) -> float | None:
         """Annäherungsgeschwindigkeit km/h (positiv = kommt näher)."""
-        pts = [(t, d) for t, d in self.track if (now - t).total_seconds() <= SPEED_WINDOW_S]
-        if len(pts) < 2:
-            return None
-        t0 = pts[0][0]
-        xs = [(t - t0).total_seconds() / 3600 for t, _ in pts]
-        ys = [d for _, d in pts]
-        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
-        var = sum((x - mx) ** 2 for x in xs)
-        if var < 1e-6:
-            return None
-        slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / var
-        return -slope
+        return approach.speed_now(self.track, now)
 
     def _approaching(self, speed: float) -> bool:
         """Echte Annäherung statt GPS-Schwankung: schnell genug oder seit Beginn deutlich näher.

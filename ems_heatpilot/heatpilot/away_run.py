@@ -11,18 +11,19 @@ Solange niemand da ist (``_ready``), heizen die ventilgeführten Räume deshalb 
    (höchstens ``OPEN_S``) – sonst wäre der Vorlauf schon nach 2 min heiß,
 3. **heat** – der Kessel heizt bis zu einem niedrigen Endwert (``goal``). Sein Vorlauf-Soll liegt dabei immer nur
    ``LEAD_K`` über dem gemessenen Vorlauf und steigt mit ihm: Käme der Kessel an ein hohes Soll nicht heran, würde er
-   die Leistung steigern. Schluss ist, sobald der Vorlauf den Endwert erreicht hat, nicht erst an der
-   Ausschaltdifferenz des Kessels. Ein warmer Raum schließt schon vorher, damit er nicht überheizt (``_limit``),
+   die Leistung steigern. Schluss ist, sobald der Vorlauf den Endwert erreicht hat **und** jeder Raum sein Soll (0.84.2).
+   Fehlt einem Raum noch Wärme, läuft der Kessel weiter, höchstens ``HOLD_C`` über dem Endwert, und alle Ventile bleiben
+   ganz offen: Gedrosselt nähmen die Räume die Mindestleistung nicht ab, der Kessel schaltete ab, bevor der kälteste
+   Raum warm ist. Ein warmer Raum schließt erst ``HELP_K`` über seinem Soll, sonst nach ``OVER_K`` (``_limit``),
 4. **after** – ``AFTER_S`` bleiben die Ventile noch offen, das warme Wasser geht in die Räume. Danach wieder 1., frühestens
    ``PAUSE_S`` nach dem Ende des Laufs.
 
-Gas: Der Raum pendelt um sein Soll statt darüber, das Haus ist im Mittel kaum wärmer als mit der stetigen Regelung.
+Gas: Der Raum pendelt um sein Soll, das Haus ist im Mittel kaum wärmer als mit der stetigen Regelung.
 
 **Sicherheit:** Die gewohnte Regelung übernimmt sofort, wenn jemand kommt oder vorgeheizt wird, ein Raum oder Ventil von
 Hand gestellt ist, eine Raumtemperatur fehlt, HeatPilot den Kessel nicht stellen darf oder ein Raum mehr als ``COLD_K``
-unter sein Soll fällt. Im Lauf und bis ``SETTLE_S`` danach gilt dafür ``DRAFT_K`` (0.84.1): Ein warm werdender Heizkörper
-zieht kalte Bodenluft über den Fühler im Thermostat, die Anzeige fällt dann erst einmal (Küche, 21.–23.12.2026: bis 0,9 K,
-10 bis 40 min lang) – der Lauf beendete sich dadurch selbst.
+unter sein Soll fällt. Dieser Abstand ist groß (bis 0.84.0: 1 K), denn die Anzeige fällt nach dem Öffnen erst einmal um
+bis zu 1 K, 10 bis 40 min lang – der Lauf beendete sich dadurch selbst, und die Ventile drosselten mitten im Aufheizen.
 
 Zustand im kv ``away_run.state``: {phase, since, rooms, burn, flow, end, cold} – er überlebt einen Neustart. ``step`` läuft im
 30-s-Takt vor Kessel (``boiler_flow.compute`` fragt ``demand``) und Ventilen (``valve_pid_control`` fragt ``opening``).
@@ -46,17 +47,18 @@ NAME = "Heizlauf"
 START_K = 0.5       # so weit unter dem Soll liegt der erste Raum beim Start
 OVER_K = 0.5        # so weit über dem Soll schließt ein Raum …
 REST_H = 0.2        # … schnelle Räume früher: So lange heizt der volle Heizkörper nach dem Schließen etwa noch nach
-COLD_K = 1.0        # so weit unter dem Soll reicht der Heizlauf nicht: gewohnte Regelung, bis START_K wieder erreicht ist
-DRAFT_K = 2.5       # … im Lauf und kurz danach erst so weit darunter: Der Luftzug am Heizkörper drückt die Anzeige
+HELP_K = 1.0        # … solange ein anderer Raum noch unter seinem Soll liegt: Der warme nimmt dem Kessel Wärme ab
+COLD_K = 2.5        # so weit unter dem Soll reicht der Heizlauf nicht: gewohnte Regelung …
+BACK_K = 1.5        # … bis nur noch so viel fehlt
 FLOW_C = 40         # Endwert des Vorlaufs, unter 0 °C außen 1 K mehr je Grad …
 FLOW_MAX_C = 50     # … höchstens so viel
+HOLD_C = 5          # so viel darf der Vorlauf darüber, solange ein Raum unter seinem Soll liegt
 LEAD_K = 3          # so weit liegt das Vorlauf-Soll über dem gemessenen Vorlauf (Kessel schaltet 2 K unter dem Soll ein)
 OPEN_S = 300        # so lange wartet der Kessel auf die Bestätigung der Ventile
 BURN_S = 180        # so lange muss der Brenner gelaufen sein, bevor „Vorlauf erreicht“ zählt (heißes Wasser vom Warmwasser)
 HEAT_MAX_S = 5400   # spätestens dann ist Schluss (Taktsperre des Kessels eingerechnet)
 AFTER_S = 600
 PAUSE_S = 1800
-SETTLE_S = 3600     # so lange nach dem Lauf darf ein Raum unter ``COLD_K`` sich erholen, bevor er als zu kalt gilt
 PHASES = ("abwesend", "urlaub", "nacht")  # nicht beim Vorheizen
 
 
@@ -72,10 +74,10 @@ def state(eng) -> dict:
     return eng.store.get(KV) or {}
 
 
-def goal(eng) -> int:
-    """Endwert des Vorlaufs: niedrig; bei Frost etwas mehr, sonst wäre er zu früh erreicht und die Läufe würden kurz.
-    Nie über der Grenze, die gerade gilt (höchster Vorlauf, Fußboden)."""
-    value = int(min(FLOW_C + max(0.0, -(eng.outdoor_now() or 0.0)), FLOW_MAX_C))
+def goal(eng, more: int = 0) -> int:
+    """Endwert des Vorlaufs (``more``: so viel mehr): niedrig; bei Frost etwas mehr, sonst wäre er zu früh erreicht und
+    die Läufe würden kurz. Nie über der Grenze, die gerade gilt (höchster Vorlauf, Fußboden)."""
+    value = int(min(FLOW_C + more + max(0.0, -(eng.outdoor_now() or 0.0)), FLOW_MAX_C))
     target = (eng.boiler_control.view or {}).get("target")
     return value if target is None or target.hi is None else max(min(value, target.hi), boiler_rule.FLOW_MIN)
 
@@ -124,20 +126,13 @@ def _low(temps: dict) -> float:
     return min(t - sp for t, sp in temps.values())
 
 
-def _cold(old: dict, temps: dict, ts: int) -> bool:
-    """Ist ein Raum so kalt, dass die gewohnte Regelung übernimmt (siehe Sicherheit)?"""
-    draft = old.get("phase") in ("open", "heat", "after") or ts - (old.get("end") or 0) < SETTLE_S
-    low = _low(temps)
-    return low < -(DRAFT_K if draft else COLD_K) or bool(old.get("cold") and low < -START_K)
-
-
-def _limit(eng, climate: str, temp: float, sp: float) -> float:
-    """Ab dieser Temperatur schließt der Raum: Soll + ``OVER_K``, abzüglich dessen, was der heiße Heizkörper danach laut
+def _limit(eng, climate: str, temp: float, sp: float, over: float = OVER_K) -> float:
+    """Ab dieser Temperatur schließt der Raum: Soll + ``over``, abzüglich dessen, was der heiße Heizkörper danach laut
     Raummodell noch bringt – aber nie unter dem Soll."""
     model, now = eng.rooms.get(climate), num(eng._boiler("flow_temp"))
     if model is None or now is None or now <= temp or not guards.check_room(model)["ok"]:
-        return sp + OVER_K
-    return sp + max(OVER_K - model.heating(now, temp) * REST_H, 0.0)
+        return sp + over
+    return sp + max(over - model.heating(now, temp) * REST_H, 0.0)
 
 
 def _opened(eng, climates) -> tuple[bool, bool]:
@@ -155,8 +150,8 @@ def _finish(eng, st: dict, ts: int, why: str) -> dict:
     return {**st, "phase": "after", "since": ts, "end": ts, "why": why}
 
 
-def _heating(eng, st: dict, ts: int) -> dict:
-    """Phase ``heat``: läuft der Brenner, und ist der Vorlauf erreicht?"""
+def _heating(eng, st: dict, ts: int, short: bool) -> dict:
+    """Phase ``heat``: läuft der Brenner, und ist der Vorlauf erreicht? ``short``: Ein Raum liegt noch unter seinem Soll."""
     bc = eng.boiler_control
     if bc.charging(ts):  # Warmwasser geht vor: Der heiße Vorlauf gehört dem Speicher
         return {**st, "since": ts, "burn": None}
@@ -166,20 +161,24 @@ def _heating(eng, st: dict, ts: int) -> dict:
         return _finish(eng, st, ts, "alle Räume warm genug")
     end, now = goal(eng), num(eng._boiler("flow_temp"))
     if st.get("burn") and ts - st["burn"] >= BURN_S and now is not None and now >= end:
-        return _finish(eng, st, ts, f"Vorlauf {end} °C erreicht")
+        if not short:
+            return _finish(eng, st, ts, f"Vorlauf {end} °C erreicht")
+        if eng.burner_on() == 0:
+            return _finish(eng, st, ts, "Kessel hat abgeschaltet, ein Raum liegt noch unter seinem Soll")
     if ts - st["since"] >= HEAT_MAX_S:
         return _finish(eng, st, ts, f"{HEAT_MAX_S // 60} min vorbei")
-    return {**st, "flow": _follow(st, now, end)}
+    return {**st, "short": short, "flow": _follow(st, now, goal(eng, HOLD_C) if short else end)}
 
 
 def _next(eng, st: dict, temps: dict, ts: int) -> dict:
     """Ein Schritt der Phasen 1.–4. (siehe Modulbeschreibung)."""
-    phase = st.get("phase") or "wait"
-    warm = {c for c, (t, sp) in temps.items() if t >= (sp + OVER_K if phase == "wait" else _limit(eng, c, t, sp)) - 1e-9}
+    phase, short = st.get("phase") or "wait", _low(temps) < -1e-9
+    over = HELP_K if short else OVER_K
+    warm = {c for c, (t, sp) in temps.items()
+            if t >= (sp + OVER_K if phase == "wait" else _limit(eng, c, t, sp, over)) - 1e-9}
     if phase == "wait":
-        low = _low(temps)
-        if (ts - (st.get("end") or 0) < (SETTLE_S if low < -COLD_K else PAUSE_S) or eng.boiler_control.charging(ts)
-                or low > -START_K + 1e-9):
+        if (ts - (st.get("end") or 0) < PAUSE_S or eng.boiler_control.charging(ts)
+                or _low(temps) > -START_K + 1e-9):
             return {**st, "phase": "wait"}
         rooms = sorted(set(temps) - warm)
         log.info("%s: %d Räume öffnen", NAME, len(rooms))
@@ -188,10 +187,10 @@ def _next(eng, st: dict, temps: dict, ts: int) -> dict:
     if phase == "open":
         every, some = _opened(eng, st["rooms"])
         if every or (some and ts - st["since"] >= OPEN_S):
-            return _heating(eng, {**st, "phase": "heat", "since": ts, "burn": None}, ts)
+            return _heating(eng, {**st, "phase": "heat", "since": ts, "burn": None}, ts, short)
         return st if st["rooms"] else {**st, "phase": "wait"}
     if phase == "heat":
-        return _heating(eng, st, ts)
+        return _heating(eng, st, ts, short)
     return st if ts - st["since"] < AFTER_S and st["rooms"] else {"phase": "wait", "end": st.get("end")}
 
 
@@ -204,7 +203,7 @@ def step(eng, now: float | None = None) -> None:
     temps = _ready(eng, now)
     if temps is None:
         new = {"end": old["end"]} if old.get("end") else {}
-    elif _cold(old, temps, ts):
+    elif _low(temps) < -(BACK_K if old.get("cold") else COLD_K):
         new = {"cold": True, "end": old.get("end")}
     else:
         new = _next(eng, {k: v for k, v in old.items() if k != "cold"}, temps, ts)
@@ -219,8 +218,8 @@ def demand(eng) -> Demand | None:
     phase = st.get("phase")
     if phase == "heat":
         end, n = goal(eng), len(st["rooms"])
-        return Demand(True, st.get("flow") or end, f"{NAME} im leeren Haus: {n} {'Raum' if n == 1 else 'Räume'}, bis der "
-                                                   f"Vorlauf {end} °C erreicht")
+        until = "bis jeder Raum sein Soll hat" if st.get("short") else f"bis der Vorlauf {end} °C erreicht"
+        return Demand(True, st.get("flow") or end, f"{NAME} im leeren Haus: {n} {'Raum' if n == 1 else 'Räume'}, {until}")
     texts = {"wait": "niemand zu Hause – nächster gemeinsamer Heizlauf, wenn ein Raum "
                      f"{START_K:g} K unter dem Soll liegt".replace(".", ","),
              "open": f"{NAME}: Ventile öffnen, danach heizt der Kessel",
