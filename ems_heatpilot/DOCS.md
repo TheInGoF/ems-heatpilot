@@ -2059,7 +2059,9 @@ Der Raum pendelt damit um sein Soll, statt dass der Kessel ihn mit vielen kurzen
 im Anlagen-Protokoll („Heizlauf fertig nach 14 min – Vorlauf 40 °C erreicht“).
 
 **Die gewohnte Regelung übernimmt sofort**, wenn jemand kommt oder vorgeheizt wird, ein Raum oder Ventil von Hand gestellt
-ist, eine Raumtemperatur fehlt oder ein Raum mehr als 1 K unter sein Soll fällt. Voraussetzungen: „HeatPilot steuert“,
+ist, eine Raumtemperatur fehlt oder ein Raum mehr als 1 K unter sein Soll fällt. Im Heizlauf und bis 1 h danach gilt das
+erst ab 2,5 K (seit 0.84.1): Wird der Heizkörper warm, zieht er kalte Bodenluft am Thermostat vorbei, und dessen Anzeige
+fällt erst einmal, obwohl der Raum wärmer wird. Ein Raumfühler abseits des Heizkörpers zeigt das nicht. Voraussetzungen: „HeatPilot steuert“,
 „Kessel über HeatPilot“ und direkt geführte Ventile in allen Räumen, die mitmachen.
 
 ## Räume wechseln (z. B. Tado-Cloud → HomeKit)

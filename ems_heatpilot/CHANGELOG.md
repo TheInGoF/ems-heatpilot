@@ -2,6 +2,9 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.84.1
+- **Behoben:** Der gemeinsame Heizlauf im leeren Haus brach sich selbst ab. Wird der Heizkörper warm, zieht er kalte Bodenluft am Thermostat vorbei, und die Anzeige fällt kurz. HeatPilot hielt den Raum dann für zu kalt und ging zurück zur gewohnten Regelung. Jetzt läuft der Heizlauf weiter, erst ab 2,5 °C unter Soll greift die Sicherheit.
+
 ## 0.84.0
 - **Live:** Den Zeitraum stellst du jetzt mit einem Schieberegler ein – von 1 Stunde bis 7 Tage, auch 48 und 72 Stunden.
 - **Live:** Ab 2 Tagen stehen Wochentage an der Achse, mit einer Linie um Mitternacht. Antippen nennt Tag, Datum und Uhrzeit.

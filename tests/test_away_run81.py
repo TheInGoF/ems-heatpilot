@@ -206,7 +206,7 @@ def test_usual_control_takes_over(tmp_path, change):
     elif change == "observe":
         h.eng.cfg.control_mode = "beobachten"
     else:
-        h.temps(14.9, 15.8, 17.0)
+        h.temps(13.4, 15.8, 17.0)
     away_run.step(h.eng, T0 + 60)
     assert h.phase is None and away_run.demand(h.eng) is None
     assert away_run.opening(h.eng, h.eng.found.rooms[0]) is None
@@ -218,6 +218,43 @@ def test_after_a_cold_spell_the_run_leads_again_only_near_the_setpoint(tmp_path)
         h.temps(temp, 15.8, 17.0)
         h.step(sec)
         assert h.phase == phase
+
+
+def test_draft_at_the_radiator_does_not_stop_the_run(tmp_path):
+    """0.84.1: Anzeige der Küche nach dem Öffnen wie am 23.12.2026 (erst 0,9 K tiefer, nach 1 h wie vorher)."""
+    h = Home(tmp_path)
+    h.heating()
+    for minute, temp in ((5, 15.2), (13, 14.8), (21, 14.6), (29, 14.6)):
+        h.temps(temp, 15.9, 17.0)
+        h.boiler(30 + minute / 5)
+        h.step(minute * 60)
+        assert h.phase == "heat" and h.target.heating, minute
+    h.boiler(40)
+    h.step(1800)
+    end = away_run.state(h.eng)["end"] - T0
+    assert h.phase == "after" and end == 1800
+    for sec, temp in ((end + 600, 14.8), (end + 1860, 14.9), (end + 2400, 14.9)):  # Pause um, Fühler noch zu tief
+        h.temps(temp, 15.9, 17.0)
+        h.step(sec)
+        assert h.phase == "wait" and not h.target.heating, sec
+    h.temps(15.2, 15.9, 17.0)               # erholt, aber unter dem Startwert: der nächste Lauf
+    h.step(end + 2700)
+    assert h.phase == "open"
+
+
+def test_a_room_still_cold_an_hour_after_the_run_gets_the_usual_control(tmp_path):
+    h = Home(tmp_path)
+    h.heating()
+    h.temps(14.6, 15.9, 17.0)
+    h.boiler(40)
+    h.step(60)
+    h.step(240)
+    end = away_run.state(h.eng)["end"] - T0
+    h.step(end + 600)
+    h.step(end + away_run.SETTLE_S - 30)
+    assert h.phase == "wait"
+    h.step(end + away_run.SETTLE_S)
+    assert h.phase is None and away_run.demand(h.eng) is None
 
 
 def test_pump_keeps_running_between_runs_if_set(tmp_path):

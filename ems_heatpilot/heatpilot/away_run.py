@@ -20,7 +20,9 @@ Gas: Der Raum pendelt um sein Soll statt darüber, das Haus ist im Mittel kaum w
 
 **Sicherheit:** Die gewohnte Regelung übernimmt sofort, wenn jemand kommt oder vorgeheizt wird, ein Raum oder Ventil von
 Hand gestellt ist, eine Raumtemperatur fehlt, HeatPilot den Kessel nicht stellen darf oder ein Raum mehr als ``COLD_K``
-unter sein Soll fällt.
+unter sein Soll fällt. Im Lauf und bis ``SETTLE_S`` danach gilt dafür ``DRAFT_K`` (0.84.1): Ein warm werdender Heizkörper
+zieht kalte Bodenluft über den Fühler im Thermostat, die Anzeige fällt dann erst einmal (Küche, 21.–23.12.2026: bis 0,9 K,
+10 bis 40 min lang) – der Lauf beendete sich dadurch selbst.
 
 Zustand im kv ``away_run.state``: {phase, since, rooms, burn, flow, end, cold} – er überlebt einen Neustart. ``step`` läuft im
 30-s-Takt vor Kessel (``boiler_flow.compute`` fragt ``demand``) und Ventilen (``valve_pid_control`` fragt ``opening``).
@@ -45,6 +47,7 @@ START_K = 0.5       # so weit unter dem Soll liegt der erste Raum beim Start
 OVER_K = 0.5        # so weit über dem Soll schließt ein Raum …
 REST_H = 0.2        # … schnelle Räume früher: So lange heizt der volle Heizkörper nach dem Schließen etwa noch nach
 COLD_K = 1.0        # so weit unter dem Soll reicht der Heizlauf nicht: gewohnte Regelung, bis START_K wieder erreicht ist
+DRAFT_K = 2.5       # … im Lauf und kurz danach erst so weit darunter: Der Luftzug am Heizkörper drückt die Anzeige
 FLOW_C = 40         # Endwert des Vorlaufs, unter 0 °C außen 1 K mehr je Grad …
 FLOW_MAX_C = 50     # … höchstens so viel
 LEAD_K = 3          # so weit liegt das Vorlauf-Soll über dem gemessenen Vorlauf (Kessel schaltet 2 K unter dem Soll ein)
@@ -53,6 +56,7 @@ BURN_S = 180        # so lange muss der Brenner gelaufen sein, bevor „Vorlauf 
 HEAT_MAX_S = 5400   # spätestens dann ist Schluss (Taktsperre des Kessels eingerechnet)
 AFTER_S = 600
 PAUSE_S = 1800
+SETTLE_S = 3600     # so lange nach dem Lauf darf ein Raum unter ``COLD_K`` sich erholen, bevor er als zu kalt gilt
 PHASES = ("abwesend", "urlaub", "nacht")  # nicht beim Vorheizen
 
 
@@ -115,6 +119,18 @@ def _ready(eng, now: float) -> dict | None:
     return _temps(eng, now)
 
 
+def _low(temps: dict) -> float:
+    """Abstand des kältesten Raums zu seinem Soll in K (negativ: darunter)."""
+    return min(t - sp for t, sp in temps.values())
+
+
+def _cold(old: dict, temps: dict, ts: int) -> bool:
+    """Ist ein Raum so kalt, dass die gewohnte Regelung übernimmt (siehe Sicherheit)?"""
+    draft = old.get("phase") in ("open", "heat", "after") or ts - (old.get("end") or 0) < SETTLE_S
+    low = _low(temps)
+    return low < -(DRAFT_K if draft else COLD_K) or bool(old.get("cold") and low < -START_K)
+
+
 def _limit(eng, climate: str, temp: float, sp: float) -> float:
     """Ab dieser Temperatur schließt der Raum: Soll + ``OVER_K``, abzüglich dessen, was der heiße Heizkörper danach laut
     Raummodell noch bringt – aber nie unter dem Soll."""
@@ -161,8 +177,9 @@ def _next(eng, st: dict, temps: dict, ts: int) -> dict:
     phase = st.get("phase") or "wait"
     warm = {c for c, (t, sp) in temps.items() if t >= (sp + OVER_K if phase == "wait" else _limit(eng, c, t, sp)) - 1e-9}
     if phase == "wait":
-        if (ts - (st.get("end") or 0) < PAUSE_S or eng.boiler_control.charging(ts)
-                or not any(t <= sp - START_K + 1e-9 for t, sp in temps.values())):
+        low = _low(temps)
+        if (ts - (st.get("end") or 0) < (SETTLE_S if low < -COLD_K else PAUSE_S) or eng.boiler_control.charging(ts)
+                or low > -START_K + 1e-9):
             return {**st, "phase": "wait"}
         rooms = sorted(set(temps) - warm)
         log.info("%s: %d Räume öffnen", NAME, len(rooms))
@@ -185,10 +202,9 @@ def step(eng, now: float | None = None) -> None:
         return  # gerade gestartet: Der Zustand gilt weiter, bis die Regelschleife einmal gerechnet hat
     old, ts = state(eng), int(now)
     temps = _ready(eng, now)
-    low = min((t - sp for t, sp in temps.values()), default=0.0) if temps else 0.0
     if temps is None:
         new = {"end": old["end"]} if old.get("end") else {}
-    elif low < -COLD_K or (old.get("cold") and low < -START_K):
+    elif _cold(old, temps, ts):
         new = {"cold": True, "end": old.get("end")}
     else:
         new = _next(eng, {k: v for k, v in old.items() if k != "cold"}, temps, ts)
