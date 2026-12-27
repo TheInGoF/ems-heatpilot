@@ -347,7 +347,7 @@ class PersonLearner:
         seg = pts[i:]
         dur_h = (seg[-1][0] - seg[0][0]).total_seconds() / 3600
         drop = seg[0][1] - seg[-1][1]
-        speed = drop / dur_h if dur_h > 0 else 0.0
+        speed = approach.capped(drop / dur_h) if dur_h > 0 else 0.0
         if (dur_h * 60 >= STEADY_MIN and drop >= max(STEADY_DROP_KM, 0.1 * seg[0][1])
                 and speed >= STEADY_SPEED_KMH):
             if self._return is None:
@@ -563,7 +563,7 @@ def next_arrival(learners: list[PersonLearner], now: datetime) -> dict | None:
     """Früheste erwartete Ankunft, wenn gerade niemand zu Hause ist."""
     if any(p.home for p in learners):
         return None
-    etas = [p.eta(now) for p in learners]
+    etas = approach.same_car(learners, [p.eta(now) for p in learners], now)
     etas = [e for e in etas if e["eta"] is not None]
     if not etas:
         return None

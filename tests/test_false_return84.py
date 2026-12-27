@@ -86,8 +86,45 @@ def test_jump_after_an_old_position_counts_over_the_whole_time():
     assert approach.speed_now(track[:17], track[16][0]) == pytest.approx(0, abs=0.1)
     steady = [(START + i * STEP, 100 - 6 * i) for i in range(5)]
     assert approach.speed_now(steady, steady[-1][0]) == pytest.approx(72)
-    train = [(START + i * STEP, 100 - 16 * i) for i in range(5)]    # Zug mit 192 km/h, jede Position neu
-    assert approach.speed_now(train, train[-1][0]) == pytest.approx(192)
+
+
+def test_nobody_is_faster_than_130():
+    """0.84.4 (Ingo: „darf nicht dazu führen, dass er denkt, man ist mit 250 km/h unterwegs“)."""
+    def speed(*kms):
+        track = [(START + i * STEP, km) for i, km in enumerate(kms)]
+        return approach.speed_now(track, track[-1][0])
+    assert speed(100, 84, 68, 52, 36) == 130                        # jede Position neu: Zug oder falscher Standort
+    assert speed(100, 94, 88, 82, 20) == 130 and speed(20, 26, 32, 38, 100) == -130
+    assert speed(*[115.4, 115.2, 115.5] * 2, 81.5) == pytest.approx(67.6, abs=1)    # Schwankung vor dem Sprung
+    assert speed(*[115.4] * 58, 81.4) == pytest.approx(34, abs=0.1)  # stundenlang still: über die letzte Stunde
+    p = PersonLearner(person="a")
+    p.home = False
+    for i, km in enumerate([200, 170, 140, 110, 80, 50, 20, 20]):
+        p.observe(START + i * STEP, False, km)
+    assert p.steady_return(START + 7 * STEP)["speed_kmh"] == 130
+
+
+def rider(kms, eta_min, source="gps"):
+    p = PersonLearner(person="x")
+    p.dist_km = kms[-1]
+    p.track.extend((START + i * STEP, km) for i, km in enumerate(kms))
+    eta = None if eta_min is None else START + timedelta(minutes=eta_min)
+    return p, {"eta": eta, "source": source if eta else None}
+
+
+def test_two_people_in_one_car_arrive_together():
+    now = START + 6 * STEP
+    often, seldom = [115, 109, 103, 97, 91, 86, 82], [115, 115, 115, 115, 115, 115, 81.5]
+
+    def etas(*riders):
+        return [None if e["eta"] is None else (e["eta"] - START).total_seconds() / 60
+                for e in approach.same_car([p for p, _ in riders], [e for _, e in riders], now)]
+    assert etas(rider(often, 100), rider(seldom, 40)) == [100, 100]         # das Handy mit mehr Positionen gilt
+    assert etas(rider(seldom, 40), rider(often, None)) == [None, None]      # es kommt nicht näher: keine Ankunft
+    assert etas(rider(often, 100), rider(seldom[:-1] + [70], 40)) == [100, 40]          # nicht am selben Ort
+    assert etas(rider(often, 100), rider(seldom, 40, "gewohnheit")) == [100, 40]        # Gewohnheit bleibt
+    assert etas(rider([82] * 7, None), rider(often, 60)) == [None, 60]      # einer steht, der andere fährt vorbei
+    assert etas(rider(often, 60)) == [60]
 
 
 def test_real_charging_time_needs_a_charge_from_that_cold_tank():

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.84.4
+- **Ankunft laut GPS:** HeatPilot rechnet nie mehr mit über 130 km/h (Luftlinie), auch nicht nach einem Sprung oder einem falschen Standort. Hat ein Handy lange nichts gemeldet, zählt der Sprung über bis zu eine Stunde.
+- **Zwei Personen im selben Auto:** Sind beide gleich weit weg, gilt die Ankunft des Handys, das öfter neue Standorte meldet. Ein Handy im Stromsparmodus löst so kein Vorheizen mehr aus.
+
 ## 0.84.3
 - **Behoben:** Ein Update oder Neustart brach das Heizen im leeren Haus ab, wenn der kälteste Raum schon wieder über 15,5 °C lag. Läuft der Brenner gerade, macht der Heizlauf jetzt weiter, bis jeder Raum sein Soll hat.
 

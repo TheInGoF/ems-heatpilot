@@ -331,7 +331,9 @@ Unter den Grafen steht je gewählter Person:
   GPS-Annäherung zählt nur, wer mindestens halb so schnell wie das gelernte
   Heimfahrt-Tempo näher kommt oder seit Beginn der Annäherung mindestens 2 km
   näher ist – GPS-Schwankung am Arbeitsplatz ergibt keine Ankunft. Meldet ein Handy lange nichts und springt dann,
-  zählt der Sprung über die ganze Zeit seit der letzten neuen Position (seit 0.84.2). Seit 0.69 zur Unzeit nur eine erkannte
+  zählt der Sprung über die ganze Zeit seit der letzten neuen Position, höchstens über 1 h (seit 0.84.2). Seit 0.84.4
+  rechnet HeatPilot nie mit mehr als 130 km/h Luftlinie. Und sind zwei Personen gleich weit weg (bis 2 km Unterschied),
+  gilt für die Steuerung die Ankunft des Handys, das öfter neue Positionen meldet. Seit 0.69 zur Unzeit nur eine erkannte
   Heimfahrt: Läge die GPS-Ankunft über 2 h vor der gewohnten Heimkehr, ist Näherkommen oft nur die Fahrt zum nächsten
   Ziel (von Baustelle zu Baustelle) – bis die Heimfahrt erkannt ist, gilt die Gewohnheit.
 - **Lange weg:** Wer länger als 72 h weg ist (oder länger als 24 h und dabei über
