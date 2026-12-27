@@ -2,6 +2,9 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.84.3
+- **Behoben:** Ein Update oder Neustart brach das Heizen im leeren Haus ab, wenn der kälteste Raum schon wieder über 15,5 °C lag. Läuft der Brenner gerade, macht der Heizlauf jetzt weiter, bis jeder Raum sein Soll hat.
+
 ## 0.84.2
 - **Heizlauf im leeren Haus:** Die Ventile bleiben jetzt ganz offen, bis jeder Raum sein Soll erreicht hat. Bisher war schon bei 40 °C Vorlauf Schluss, oder die Ventile drosselten mitten im Aufheizen – dann schaltete der Kessel ab, obwohl der kälteste Raum noch zu kalt war.
 - **Behoben:** Eine Fahrt zu einem anderen Ziel heizte Speicher und Räume, obwohl niemand heimkam. Zwei Ursachen: HeatPilot rechnete für den kalten Speicher mit einer Stunde Ladezeit, gebraucht werden rund 25 Minuten. Und ein Handy, das eine halbe Stunde nichts gemeldet hatte, sah nach seinem Sprung viel zu schnell aus.

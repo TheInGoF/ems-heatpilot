@@ -229,6 +229,38 @@ def test_a_cold_room_from_an_older_version_starts_the_run_at_once(tmp_path):
     assert h.step(0) == {0: 100, 1: 100} and h.phase == "open"
 
 
+@pytest.mark.parametrize("state", [{"cold": True, "end": None}, {}, {"end": T0 - 600}])
+def test_heating_under_way_goes_on_as_a_run(tmp_path, state):
+    """0.84.3: Nach dem Update auf 0.84.2 ging der Kessel aus, weil kein Raum mehr 0,5 K unter dem Soll lag."""
+    h = Home(tmp_path, temps=(15.6, 15.8, 17.0))
+    h.eng.store.put(away_run.KV, state)
+    h.boiler(49)
+    assert h.step(0) == {0: 100, 1: 100} and h.phase == "open"
+    h.step(30)
+    assert h.phase == "heat" and h.target.heating
+
+
+@pytest.mark.parametrize("temps,burning", [((15.6, 15.8, 17.0), False), ((16.1, 16.2, 17.0), True)])
+def test_no_run_without_a_running_burner_or_a_cold_room(tmp_path, temps, burning):
+    h = Home(tmp_path, temps=temps)
+    h.boiler(49, burning)
+    assert h.step(0) == {} and h.phase == "wait"
+    h.boiler(49)                            # in der Wartezeit zählt ein laufender Brenner nicht mehr
+    assert h.step(30) == {} and h.phase == "wait"
+
+
+def test_restart_in_the_middle_of_a_run_goes_on(tmp_path):
+    h = Home(tmp_path)
+    h.heating()
+    h.boiler(38)
+    h.temps(15.7, 15.9, 17.0)
+    for empty, phase in ((False, None), (True, "open")):    # im ersten Takt ist die Anwesenheit noch unbekannt
+        for info in h.info.values():
+            info["empty"] = empty
+        h.step(60 if phase is None else 90)
+        assert h.phase == phase
+
+
 def test_all_valves_stay_open_until_every_room_reaches_its_setpoint(tmp_path):
     """0.84.2 (Ingo: „Er darf die Räume während des Hochheizens nicht abregeln“): gemessene Anzeigen
     – erst 0,8 K tiefer, dann langsam hoch; der Lauf endet erst, wenn auch der kälteste Raum sein Soll hat."""

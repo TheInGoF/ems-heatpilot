@@ -170,15 +170,16 @@ def _heating(eng, st: dict, ts: int, short: bool) -> dict:
     return {**st, "short": short, "flow": _follow(st, now, goal(eng, HOLD_C) if short else end)}
 
 
-def _next(eng, st: dict, temps: dict, ts: int) -> dict:
-    """Ein Schritt der Phasen 1.–4. (siehe Modulbeschreibung)."""
+def _next(eng, st: dict, temps: dict, ts: int, join: bool) -> dict:
+    """Ein Schritt der Phasen 1.–4. (siehe Modulbeschreibung). ``join``: Die gewohnte Regelung heizt gerade – der Lauf
+    macht dort weiter, statt auf ``START_K`` zu warten (0.84.3: Update oder Neustart brachen das Heizen sonst ab)."""
     phase, short = st.get("phase") or "wait", _low(temps) < -1e-9
     over = HELP_K if short else OVER_K
     warm = {c for c, (t, sp) in temps.items()
             if t >= (sp + OVER_K if phase == "wait" else _limit(eng, c, t, sp, over)) - 1e-9}
     if phase == "wait":
-        if (ts - (st.get("end") or 0) < PAUSE_S or eng.boiler_control.charging(ts)
-                or _low(temps) > -START_K + 1e-9):
+        pause, enough = ts - (st.get("end") or 0) < PAUSE_S, _low(temps) > -START_K + 1e-9
+        if eng.boiler_control.charging(ts) or (not short if join else pause or enough):
             return {**st, "phase": "wait"}
         rooms = sorted(set(temps) - warm)
         log.info("%s: %d Räume öffnen", NAME, len(rooms))
@@ -206,7 +207,8 @@ def step(eng, now: float | None = None) -> None:
     elif _low(temps) < -(BACK_K if old.get("cold") else COLD_K):
         new = {"cold": True, "end": old.get("end")}
     else:
-        new = _next(eng, {k: v for k, v in old.items() if k != "cold"}, temps, ts)
+        join = "phase" not in old and eng.burner_on() == 1
+        new = _next(eng, {k: v for k, v in old.items() if k != "cold"}, temps, ts, join)
     if new != old:
         eng.store.put(KV, new)
 
