@@ -341,7 +341,7 @@ def make_app(app) -> web.Application:
     async def live_data(req):
         if app.eng is None:
             return json_response({"starting": True, "status": app.status})
-        hours = min(max(float(req.query.get("hours", "12")), 0.5), 24)
+        hours = min(max(float(req.query.get("hours", "12")), 0.5), live.MAX_H)
         return json_response({"now": live.now(app.eng), **live.series(app.eng, hours)})
 
     async def week_data(req):

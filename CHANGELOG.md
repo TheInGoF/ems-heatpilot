@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.84.0
+- **Live:** Den Zeitraum stellst du jetzt mit einem Schieberegler ein – von 1 Stunde bis 7 Tage, auch 48 und 72 Stunden.
+- **Live:** Ab 2 Tagen stehen Wochentage an der Achse, mit einer Linie um Mitternacht. Antippen nennt Tag, Datum und Uhrzeit.
+- **Live:** Brenner, Pumpe und Ventile werden ab 2 Tagen gemittelt gezeichnet, Gas ab 4 Tagen je Tag.
+- **Behoben:** Unter „Anwesenheit“ überdeckten sich bei 3 und 7 Tagen die Uhrzeiten an der Achse.
+
 ## 0.83.1
 - **Protokoll berichtigt:** Nimmt der Kessel im leeren Haus statt 15 °C nur 30 °C an, steht dort jetzt „übernommen 30 °C“. Bisher erschien das rot als „nicht übernommen 15 °C“, obwohl alles in Ordnung war.
 

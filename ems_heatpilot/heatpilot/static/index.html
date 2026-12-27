@@ -717,7 +717,14 @@ details.ov-fold > .card { border: 0; padding: 0; margin: 8px 0 0; background: no
 .lnk { border: 0; background: none; padding: 0; font: inherit; color: var(--accent-text); cursor: pointer; text-align: left; }
 .live-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .live-head .sub { margin: 0; }
-#live-range .seg { min-width: 220px; }
+/* 0.84: Zeitraum als Schieberegler – feste Stufen (LIVE_SPANS), darunter jede zweite beschriftet */
+.span-pick { flex: 1 1 280px; max-width: 420px; }
+.span-pick label { display: block; font-size: var(--fs-text); color: var(--text-secondary); }
+.span-pick label b { color: var(--text-primary); }
+.span-pick input { display: block; width: 100%; height: 32px; margin: 0; accent-color: var(--series-1); }
+.span-pick div { display: flex; justify-content: space-between; padding: 0 8px; font-size: var(--fs-small); color: var(--text-muted); }
+.span-pick div span { width: 0; display: flex; justify-content: center; white-space: nowrap; cursor: pointer; }
+.span-pick div span:last-child { justify-content: flex-end; margin-right: -8px; }
 .live-sub { font-size: var(--fs-text); color: var(--text-secondary); margin: 0 0 8px; }
 .live-card .seg-b, #ov-burner .seg-b { margin: 0 0 8px; }
 #live-persons .pres-now { border-top: 1px solid var(--border); padding: 8px 0 0; margin-top: 8px; }
@@ -847,7 +854,9 @@ ul.rules li { margin: 3px 0; }
   <section id="view-live" hidden>
     <div class="live-head">
       <p class="sub" id="live-status">Lade …</p>
-      <input type="hidden" id="live-hours" value="12"><div id="live-range"></div>
+      <div class="span-pick"><label for="live-span">Zeitraum <b id="live-span-text">12 h</b></label>
+        <input type="range" id="live-span" min="0" max="10" step="1" value="3" aria-valuetext="12 h" oninput="liveSpanText()" onchange="setLiveSpan()">
+        <div id="live-span-marks" aria-hidden="true"></div></div>
     </div>
     <h3 class="nav-h">Jetzt</h3>
     <div class="ov-kpis k3" id="live-tiles"></div>
@@ -856,7 +865,7 @@ ul.rules li { margin: 3px 0; }
       <p class="live-sub" id="live-kessel-head"></p>
       <div id="live-kessel-seg"></div>
       <div class="live-v" data-v="temp"><p class="muted">Vorlauf, Rücklauf und Soll – orange hinterlegt: Brenner heizt, blau: Warmwasser, grün: Pumpe läuft.</p><div class="legend" id="lg-boiler"></div><div id="ch-boiler"></div></div>
-      <div class="live-v" data-v="burner" hidden><p class="muted">Leistung in % der Nennleistung und Pumpe – jede Treppe nach oben ist ein Start.</p><div class="legend" id="lg-burner"></div><div id="ch-burner"></div></div>
+      <div class="live-v" data-v="burner" hidden><p class="muted">Leistung in % der Nennleistung und Pumpe – jede Treppe nach oben ist ein Start. Ab 2 Tagen gemittelt, Antippen zeigt den Messwert.</p><div class="legend" id="lg-burner"></div><div id="ch-burner"></div></div>
     </div>
     <div class="card live-card" id="live-dhw">
       <h2>Warmwasser</h2>
@@ -867,7 +876,7 @@ ul.rules li { margin: 3px 0; }
       <h2>Haus</h2>
       <div id="live-house-seg"></div>
       <div class="live-v" data-v="temp"><p class="muted">Außen (Minimum der Fühler) und Mittel aller Räume.</p><div class="legend" id="lg-house"></div><div id="ch-house"></div></div>
-      <div class="live-v" data-v="gas" hidden><p class="muted">Gasverbrauch je Stunde (kWh).</p><div class="legend" id="lg-gas"></div><div id="ch-gas"></div></div>
+      <div class="live-v" data-v="gas" hidden><p class="muted">Gasverbrauch in kWh – bis 3 Tage je Stunde, darüber je Tag.</p><div class="legend" id="lg-gas"></div><div id="ch-gas"></div></div>
     </div>
     <div class="card live-card" id="rooms-box">
       <h2>Räume</h2>
@@ -877,7 +886,7 @@ ul.rules li { margin: 3px 0; }
       <div class="legend room-legend" id="lg-rooms" style="margin-bottom:8px"></div>
       <div class="live-v" data-v="temp"><div id="ch-rooms-temp"></div></div>
       <div class="live-v" data-v="hum" hidden><p class="muted">Relative Feuchte je Raum (%) – über 65 % öfter lüften.</p><div id="ch-rooms-hum"></div></div>
-      <div class="live-v" data-v="valve" hidden><p class="muted">Ventilöffnung bzw. Heizleistung je Raum laut Tado (%).</p><div id="ch-rooms-valve"></div></div>
+      <div class="live-v" data-v="valve" hidden><p class="muted">Ventilöffnung bzw. Heizleistung je Raum (%). Ab 2 Tagen gemittelt, Antippen zeigt den Messwert.</p><div id="ch-rooms-valve"></div></div>
       <details class="fold" id="live-rooms-box" ontoggle="if (this.open) drawRoomCharts()"><summary>Je Raum einzeln – Ist und Tado-Soll</summary>
         <div class="grid2" id="live-rooms" style="margin-top:8px"></div></details>
     </div>
@@ -1351,9 +1360,9 @@ function timeTicks(x0, x1) {
 }
 
 // Mehrere Linien über der Zeit; Lücken bei null. bands: Hintergrund, wo Wert 1 ist; right: Fläche mit eigener 0–100-Skala.
-// Messkurven ruhig zeichnen: je 2 px ein gemittelter Punkt (keine Treppen aus 0,1-K-Sprüngen
+// Messkurven ruhig zeichnen: je ``px`` Pixel ein gemittelter Punkt (keine Treppen aus 0,1-K-Sprüngen
 // und dicht gedrängten 30-s-Werten), dazwischen weiche Bögen ohne Überschwingen
-function smoothPath(ts, values, sx, sy, maxGap = 1200) {
+function smoothPath(ts, values, sx, sy, px = 3, maxGap = 1200) {
   const segs = [];
   let cur = [], bx = null, acc = 0, n = 0, ax = 0, last = null;
   const flush = () => { if (n) cur.push([ax / n, sy(acc / n)]); acc = n = ax = 0; };
@@ -1361,7 +1370,7 @@ function smoothPath(ts, values, sx, sy, maxGap = 1200) {
     const gap = v !== null && v !== undefined && last !== null && ts[i] - last > maxGap;  // Lücke (Neustart, Ausfall): nicht überbrücken
     if (v === null || v === undefined || gap) { flush(); if (cur.length) segs.push(cur); cur = []; bx = null; if (!gap) return; }
     last = ts[i];
-    const x = sx(ts[i]), b = Math.round(x / 3);
+    const x = sx(ts[i]), b = Math.round(x / px);
     if (b !== bx) { flush(); bx = b; }
     acc += v; ax += x; n++;
   });
@@ -1381,8 +1390,9 @@ function timeChart(container, ts, lines, opts = {}) {
   if (opts.legend) lines = lines.map((l) => ({ ...l, hidden: l.hidden || LIVE_HIDE.has(opts.legend + "|" + l.name) }));  // 0.50.6
   const ys = lines.filter((l) => !l.hidden).flatMap((l) => l.values.filter((v) => v !== null && v !== undefined));
   if (ts.length < 2 || !ys.length) return empty(container, "Noch keine Werte in diesem Zeitraum.");
-  const f = frame(container, ts, ys, { xTicks: timeTicks, label: opts.label, height: opts.height, yMin: opts.yMin, yMax: opts.yMax, right: opts.right });
-  const top = f.m.t, bottom = f.H - f.m.b;
+  const f = frame(container, ts, ys, { xTicks: dayTicks, label: opts.label, height: opts.height, yMin: opts.yMin, yMax: opts.yMax, right: opts.right });
+  const top = f.m.t, bottom = f.H - f.m.b, days = isDays(f.x0, f.x1);
+  midnightLines(f);
   for (const b of opts.bands || []) {
     let start = null;
     b.values.forEach((v, i) => {
@@ -1414,13 +1424,13 @@ function timeChart(container, ts, lines, opts = {}) {
   for (const l of lines) {
     if (l.hidden) continue;
     let d = "";
-    if (l.step) {
+    if (l.step && !(l.mean && days)) {  // mean: über Tage gemittelt statt Treppe an Treppe (0.84)
       let pen = false;
       l.values.forEach((v, i) => {
         if (v === null || v === undefined) { pen = false; return; }
         d += !pen ? `M${f.sx(ts[i])},${f.sy(v)}` : `H${f.sx(ts[i])}V${f.sy(v)}`; pen = true;
       });
-    } else d = smoothPath(ts, l.values, f.sx, f.sy);
+    } else d = smoothPath(ts, l.values, f.sx, f.sy, l.px);
     el("path", { d, fill: "none", stroke: l.color, "stroke-width": l.width || 2, "stroke-dasharray": l.dash || "",
       "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }, f.svg);
   }
@@ -1436,7 +1446,7 @@ function timeChart(container, ts, lines, opts = {}) {
     if (opts.right) rows.push(`${opts.right.name}: <b>${fmt(opts.right.values[best], 0)}</b> %`);
     for (const l of opts.rightLines || []) rows.push(`${l.name}: <b>${fmt(l.values[best], 0)}</b> %`);
     for (const b of opts.bands || []) if (b.values[best]) rows.push(b.name);
-    showTip(e, `${new Date(ts[best] * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}<br>${rows.join("<br>")}`, off);
+    showTip(e, `${days ? `${wday(ts[best])} ${dateOf(ts[best])} ` : ""}${tclock(ts[best])}<br>${rows.join("<br>")}`, off);
   });
 }
 
@@ -1500,12 +1510,12 @@ const SERVICE_CODES = { "-H": "heizt", "=H": "lädt Warmwasser", "0H": "bereit, 
   "0E": "wartet – zu wenig Wärmeabnahme", "2P": "Vorlauf steigt zu schnell" };
 async function loadLive() {
   clearTimeout(liveTimer);
-  const j = await getJSON("api/live?hours=" + $("live-hours").value);
+  const hours = LIVE_H, j = await getJSON("api/live?hours=" + hours);
+  if (hours !== LIVE_H) return;  // inzwischen ein anderer Zeitraum gewählt – dessen Antwort zählt
   if (j.starting) { $("live-status").textContent = "Startet: " + (j.status || "…"); liveTimer = setTimeout(loadLive, 5000); return; }
   const n = j.now, s = j.series, ts = s.ts;
   const onOff = (v) => v === null || v === undefined ? "–" : v ? "an" : "aus";
   $("live-status").innerHTML = `Stand ${new Date(n.ts * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} · ${esc(n.source)} · alle 30 s`;
-  $("live-range").innerHTML = seg([["1", "1 h"], ["3", "3 h"], ["6", "6 h"], ["12", "12 h"], ["24", "24 h"]], $("live-hours").value, "setLiveHours", 'aria-label="Zeitraum"');
   const burnerNote = n.burner_on ? (n.dhw ? "lädt Warmwasser" : "heizt") + (n.power_kw !== null ? ` · ca. ${fmt(n.power_kw)} kW` : "")
       + (n.flame !== null ? ` · Flamme ${fmt(n.flame, 0)} µA` : "")  // 0.48.5: Leistung zuerst, passt in zwei Zeilen
     : n.lock_left_min ? `Sperre ${n.lock_left_min} min` + (n.service_code ? ` (${n.service_code})` : " (geschätzt)")
@@ -1580,7 +1590,23 @@ function dhwOnAt(n, s) {
 // 0.50.6: Linien über die Legende aus- und einblenden (je Chart, bis zum Neuladen)
 const LIVE_HIDE = new Set();
 function toggleLine(key) { LIVE_HIDE.has(key) ? LIVE_HIDE.delete(key) : LIVE_HIDE.add(key); drawLive(); }
-function setLiveHours(v) { $("live-hours").value = v; loadLive().catch(liveError); }
+// 0.84: Zeitraum als Schieberegler – beim Ziehen nur der Text, geladen wird beim Loslassen
+const LIVE_SPANS = [1, 3, 6, 12, 24, 48, 72, 96, 120, 144, 168];
+let LIVE_H = 12;
+const spanText = (h) => h <= 24 ? `${h} h` : `${h / 24} Tage`;
+function liveSpanText() {
+  const t = spanText(LIVE_SPANS[$("live-span").value]);
+  $("live-span-text").textContent = t;
+  $("live-span").setAttribute("aria-valuetext", t);
+}
+function setLiveSpan(i) {
+  if (i !== undefined) $("live-span").value = i;
+  liveSpanText();
+  LIVE_H = LIVE_SPANS[$("live-span").value];
+  $("live-status").textContent = `Lade ${spanText(LIVE_H)} …`;
+  loadLive().catch(liveError);
+}
+$("live-span-marks").innerHTML = LIVE_SPANS.map((h, i) => i % 2 ? "" : `<span onclick="setLiveSpan(${i})">${spanText(h)}</span>`).join("");
 function liveSeg(id, card, items, fn) {
   $(id).innerHTML = seg(items, LIVE_VIEW[card], fn);
   for (const d of $(id).parentElement.querySelectorAll(":scope > .live-v")) d.hidden = d.dataset.v !== LIVE_VIEW[card];
@@ -1589,7 +1615,7 @@ function drawLive() {
   const j = LIVE; if (!j || j.starting) return;
   const s = j.series, ts = s.ts;
   liveSeg("live-kessel-seg", "kessel", [["temp", "Temperaturen"], ["burner", "Brenner & Pumpe"]], "liveKessel");
-  liveSeg("live-house-seg", "house", [["temp", "Außen & innen"], ["gas", "Gas je Stunde"]], "liveHouse");
+  liveSeg("live-house-seg", "house", [["temp", "Außen & innen"], ["gas", "Gas"]], "liveHouse");
   const C = { flow: "var(--series-2)", ret: "var(--series-1)", sel: "var(--series-4)", calc: "var(--series-5)", boiler: "var(--series-3)" };
   const heatBand = s.burner_on.map((v, i) => v && !s.dhw[i] ? 1 : 0), dhwBand = s.dhw.map((v) => v ? 1 : 0);
   const bands = [{ name: "Brenner an (Heizen)", values: heatBand, color: "var(--band-burner)" }, { name: "Warmwasser lädt", values: dhwBand, color: "var(--band-dhw)" }];
@@ -1608,8 +1634,8 @@ function drawLive() {
   } else {
   legend("lg-burner", [["Brennerleistung", C.flow], ["Pumpe", C.ret]], true);
   timeChart($("ch-burner"), ts, [
-    { name: "Brennerleistung", values: s.burner_pow.map((v, i) => v ?? (s.burner_on[i] === null ? null : s.burner_on[i] * 100)), color: C.flow, unit: "%", step: true },
-    { name: "Pumpe", values: s.pump_mod.map((v, i) => v ?? (s.pump_on[i] === null ? null : s.pump_on[i] * 100)), color: C.ret, width: 1.5, unit: "%", step: true }],
+    { name: "Brennerleistung", values: s.burner_pow.map((v, i) => v ?? (s.burner_on[i] === null ? null : s.burner_on[i] * 100)), color: C.flow, unit: "%", step: true, mean: true },
+    { name: "Pumpe", values: s.pump_mod.map((v, i) => v ?? (s.pump_on[i] === null ? null : s.pump_on[i] * 100)), color: C.ret, width: 1.5, unit: "%", step: true, mean: true }],
     { yMin: 0, yMax: 100, bands: [bands[1]], label: "Brenner", legend: "lg-burner" });
   }
   if (LIVE_VIEW.house === "temp") {
@@ -1617,7 +1643,8 @@ function drawLive() {
   timeChart($("ch-house"), ts, [{ name: "Außen", values: s.t_out, color: C.ret }, { name: "Innen Ø", values: s.t_in, color: C.flow }], { unit: "°C", label: "Außen und innen", legend: "lg-house" });
   } else drawGasChart(ts, j.gas_hours || []);
   legend("lg-dhw", [["Speicher", C.flow], ["Soll", C.sel, 1]], true);
-  timeChart($("ch-dhw"), ts, [{ name: "Speicher", values: s.dhw_temp, color: C.flow }, { name: "Soll", values: s.dhw_set, color: C.sel, dash: "5 4", width: 1.5, step: true }],
+  timeChart($("ch-dhw"), ts, [{ name: "Speicher", values: s.dhw_temp, color: C.flow, px: isDays(ts[0], ts[ts.length - 1]) ? 1 : 3 },  // Spitze der Desinfektion bleibt
+     { name: "Soll", values: s.dhw_set, color: C.sel, dash: "5 4", width: 1.5, step: true }],
     { unit: "°C", bands: [bands[1]], label: "Warmwasser", legend: "lg-dhw" });
   drawRoomCharts();
 }
@@ -2330,7 +2357,7 @@ function drawRoomCharts() {
   if (view === "temp") timeChart($("ch-rooms-temp"), ts, series("temp", "°C"), { unit: "°C", label: "Raumtemperaturen" });
   else if (view === "hum" && hum.some((l) => l.values.some((v) => v !== null))) timeChart($("ch-rooms-hum"), ts, hum, { unit: "%", digits: 0, label: "Luftfeuchte" });
   else if (view === "hum") empty($("ch-rooms-hum"), "Keine Feuchte-Werte.");
-  else timeChart($("ch-rooms-valve"), ts, series("valve", "%").map((l) => ({ ...l, step: true, width: 1.4 })), { unit: "%", digits: 0, yMin: 0, yMax: 100, label: "Ventilöffnung" });
+  else timeChart($("ch-rooms-valve"), ts, series("valve", "%").map((l) => ({ ...l, step: true, mean: true, width: 1.4 })), { unit: "%", digits: 0, yMin: 0, yMax: 100, label: "Ventilöffnung" });
   const now = Object.fromEntries(j.now.rooms.map((r) => [r.climate, r]));
   const C = { flow: "var(--series-2)", sel: "var(--series-4)" };
   if (!$("live-rooms-box").open) { $("live-rooms").innerHTML = ""; return; }  // zugeklappt: erst beim Aufklappen zeichnen
@@ -2351,28 +2378,40 @@ function roomPlan(climate) {
   const r = ((HEAT && HEAT.rooms) || []).find((x) => x.climate === climate);
   return r && r.control && r.control.phase ? "Plan: " + roomState(r) : "";
 }
-// Gas je Stunde (0.43): nur Balken auf einer Achse (kWh) – die Außentemperatur zeigt die Ansicht „Außen & innen“
+// Gasbalken [von, bis, kWh] aus den Stundenwerten: bis 3 Tage je Stunde, darüber je Kalendertag (0.84)
+function gasBars(hours, days) {
+  if (!days) return hours.map(([t, v]) => [t, t + 3600, v]);
+  const out = [];
+  for (const [t, v] of hours) {
+    const last = out[out.length - 1];
+    if (last && dateOf(last[0]) === dateOf(t)) { last[1] = t + 3600; last[2] += v; } else out.push([t, t + 3600, v]);
+  }
+  return out;
+}
+// Gas (0.43): nur Balken auf einer Achse (kWh) – die Außentemperatur zeigt die Ansicht „Außen & innen“
 function drawGasChart(ts, gas) {
   const box = $("ch-gas");
-  const g = gas.filter((x) => x[1] !== null && x[0] >= ts[0] - 3600);
+  const days = ts[ts.length - 1] - ts[0] > 73 * 3600;
+  const g = gasBars(gas.filter((x) => x[1] !== null && x[0] >= ts[0] - 3600), days);
   if (!g.length) return empty(box, "Noch keine Gaswerte in diesem Zeitraum.");
-  legend("lg-gas", [["Gas (kWh je Stunde)", "var(--series-2)"]]);
-  const xs = [ts[0], ts[ts.length - 1], ...g.map((x) => x[0]), ...g.map((x) => x[0] + 3600)];
-  const f = frame(box, xs, [0, ...g.map((x) => x[1])], { xTicks: timeTicks, label: "Gas je Stunde", yMin: 0 });
+  legend("lg-gas", [[`Gas (kWh je ${days ? "Tag" : "Stunde"})`, "var(--series-2)"]]);
+  const xs = [ts[0], ts[ts.length - 1], ...g.flatMap((x) => [x[0], x[1]])];
+  const f = frame(box, xs, [0, ...g.map((x) => x[2])], { xTicks: dayTicks, label: `Gas je ${days ? "Tag" : "Stunde"}`, yMin: 0 });
+  midnightLines(f);
   const bottom = f.sy(0);
-  const bars = g.map(([t, v]) => {
-    const x0 = f.sx(t) + 1, w = Math.min(Math.max(f.sx(t + 3600) - 1 - x0, 1), 24);
+  const bars = g.map(([a, b, v]) => {
+    const w = Math.min(Math.max(f.sx(b) - f.sx(a) - 2, 1), 24), x0 = (f.sx(a) + f.sx(b) - w) / 2;
     return el("path", { d: barPath(x0, bottom, f.sy(v), w), fill: "var(--series-2)", "fill-opacity": 0.8 }, f.svg);
   });
-  const hm2 = (t) => new Date(t * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.W - f.m.l - f.m.r, height: f.H - f.m.b - f.m.t, fill: "transparent" }, f.svg);
   const off = () => bars.forEach((b) => b.setAttribute("fill-opacity", 0.8));
   scrub(f.svg, hit, (e, rel) => {
     const x = rel * f.W, t = f.x0 + (x - f.m.l) / (f.W - f.m.l - f.m.r) * (f.x1 - f.x0);
-    const bi = g.findIndex(([h]) => h <= t && t < h + 3600);
+    const bi = g.findIndex(([a, b]) => a <= t && t < b);
     bars.forEach((b, i) => b.setAttribute("fill-opacity", i === bi ? 1 : 0.5));
     if (bi < 0) return off();
-    showTip(e, `${hm2(g[bi][0])}–${hm2(g[bi][0] + 3600)}<br><span style="color:var(--series-2)">●</span> Gas: <b>${fmt(g[bi][1], 2)}</b> kWh`, off);
+    const [a, b, v] = g[bi], day = isDays(f.x0, f.x1) ? `${wday(a)} ${dateOf(a)} ` : "";
+    showTip(e, `${day}${tclock(a)}–${tclock(b)}<br><span style="color:var(--series-2)">●</span> Gas: <b>${fmt(v, days ? 1 : 2)}</b> kWh`, off);
   });
 }
 
@@ -3428,10 +3467,7 @@ function cmpChart(box, c, o) {
   if (!ys.length) { box.innerHTML = `<p class="muted">Noch keine Werte.</p>`; return; }
   const x0 = ts[0], x1 = ts[ts.length - 1] + 3600;
   const f = frame(box, [x0, x1], ys, { xTicks: dayTicks, height: o.height || 170, label: o.label });
-  for (const d = new Date(x0 * 1000); d.setHours(24, 0, 0, 0) / 1000 < x1;) {  // jede Mitternacht im Fenster
-    const x = f.sx(d.getTime() / 1000);
-    el("line", { x1: x, x2: x, y1: f.m.t, y2: f.H - f.m.b, stroke: "var(--border)", "stroke-width": 1 }, f.svg);
-  }
+  midnightLines(f);
   if (o.strip) pvStrip(f, ts, ends, s.map((r) => r.heating === 0 && (r.act_heating ?? 0) >= 0.5));
   const line = { fill: "none", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" };
   el("path", { ...line, d: stepPath(ts, ends, act, f.sx, f.sy), stroke: PV_C.act, "stroke-width": 1.5 }, f.svg);
@@ -3439,8 +3475,9 @@ function cmpChart(box, c, o) {
   hourHover("cmp", f, ts, (i) => cmpTip(c, i));
 }
 // Tage als Achse: Wochentag (im 7-Tage-Fenster eindeutig) mitten im sichtbaren Teil des Tages, ab 4 h; unter 36 h Uhrzeiten
+const isDays = (x0, x1) => x1 - x0 >= 36 * 3600;
 function dayTicks(x0, x1) {
-  if (x1 - x0 < 36 * 3600) return timeTicks(x0, x1);
+  if (!isDays(x0, x1)) return timeTicks(x0, x1);
   const out = [], d = new Date(x0 * 1000);
   d.setHours(0, 0, 0, 0);
   while (d.getTime() / 1000 < x1) {
@@ -3450,6 +3487,14 @@ function dayTicks(x0, x1) {
     if (b - a >= 4 * 3600) out.push([(a + b) / 2, wday(a)]);
   }
   return out;
+}
+// Mitternacht als Haarlinie, wenn die Achse Tage zeigt
+function midnightLines(f) {
+  if (!isDays(f.x0, f.x1)) return;
+  for (const d = new Date(f.x0 * 1000); d.setHours(24, 0, 0, 0) / 1000 < f.x1;) {
+    const x = f.sx(d.getTime() / 1000);
+    el("line", { x1: x, x2: x, y1: f.m.t, y2: f.H - f.m.b, stroke: "var(--border)", "stroke-width": 1 }, f.svg);
+  }
 }
 function cmpTip(c, i) {
   const r = c.series[i], t = tsOf(r.t), v = (x) => x === null || x === undefined ? "–" : `<b>${fmt(x, 0)} °C</b>`;

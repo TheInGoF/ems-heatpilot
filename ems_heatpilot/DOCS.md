@@ -301,8 +301,10 @@ Energieausweis nach GEG, die Werte sind nicht witterungsbereinigt.
 
 ## Live
 
-Der Reiter **Live** zeigt, was Heizung und Haus gerade tun und in den letzten
-3, 6, 12 oder 24 Stunden getan haben; er aktualisiert sich alle 30 Sekunden.
+Der Reiter **Live** zeigt, was Heizung und Haus gerade tun und zuletzt getan haben; er aktualisiert sich alle
+30 Sekunden. Den Zeitraum wählt seit 0.84 ein **Schieberegler**: 1, 3, 6, 12, 24 h, dann 2 bis 7 Tage. Ab 2 Tagen zeigt
+die Achse Wochentage mit einer Linie je Mitternacht, und Brenner, Pumpe und Ventile sind gemittelt gezeichnet –
+Antippen nennt Tag, Uhrzeit und den Messwert.
 
 - **Anzeigen:** Brenner (an/aus, Leistung, heizt oder lädt Warmwasser, Taktsperre
   mit Restzeit), seit 0.46.5 eine eigene Kachel **Pumpe** (an/aus, Modulation in %, Nachlauf, falls der Kessel ihn
@@ -311,11 +313,11 @@ Der Reiter **Live** zeigt, was Heizung und Haus gerade tun und in den letzten
 - **Grafen:** Kesseltemperaturen (hinterlegt, wann der Brenner heizt bzw.
   Warmwasser lädt und – seit 0.46.5, hellgrün – wann die Pumpe lief), Brennerleistung und Pumpe, außen/innen, Warmwasser
 - **Räume gemeinsam:** Raumtemperatur, Luftfeuchte und Heizbedarf aller Räume in je
-  einem Grafen (Raum antippen = aus-/einblenden), dazu Gas je Stunde und
+  einem Grafen (Raum antippen = aus-/einblenden), dazu Gas (bis 3 Tage je Stunde, darüber je Tag) und
   Außentemperatur; aufklappbar je Raum einzeln mit Tado-Soll und Ventil
 
 Die letzten 12 Stunden hält HeatPilot im Speicher (alle 30 s, mit EMS-ESP direkt
-am genauesten); ältere Abschnitte und die Zeit vor einem Neustart kommen aus der
+am genauesten); ältere Abschnitte, die Zeit vor einem Neustart und alle Zeiträume über 24 h kommen aus der
 Datenbank (alle 5 min).
 
 ### Anwesenheit – deutet HeatPilot es richtig?

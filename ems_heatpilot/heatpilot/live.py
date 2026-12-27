@@ -2,6 +2,7 @@
 
 Alle 30 s merkt sich HeatPilot die wichtigsten Werte im Speicher (12 h). Ältere
 Abschnitte – etwa nach einem Neustart – kommen aus der Datenbank (alle 5 min).
+Über ``FINE_H`` Stunden (0.84, bis ``MAX_H``) reicht das 5-min-Raster überall, sonst wird die Antwort zu groß.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ from datetime import datetime
 
 STEP_S = 30
 KEEP_H = 12
+FINE_H = 24   # so weit zurück zeigt die Ansicht die letzten 12 h im 30-s-Raster
+MAX_H = 168   # längster Zeitraum der Ansicht (7 Tage)
 KEYS = ("t_out", "flow", "sel_flow", "calc_flow", "ret", "boiler_temp", "burner_pow", "burner_on",
         "heating", "dhw", "dhw_temp", "dhw_set", "pump_mod", "pump_on", "flame", "hc_day")
 
@@ -37,10 +40,14 @@ def _mean(values) -> float | None:
 
 
 def series(eng, hours: float = 12, now_ts: int | None = None) -> dict:
-    """Zeitreihen der letzten ``hours`` Stunden: Datenbank (5 min) + Live-Puffer (30 s)."""
+    """Zeitreihen der letzten ``hours`` Stunden: Datenbank (5 min) + Live-Puffer (30 s, bei langen Zeiträumen nur,
+    was noch nicht in der Datenbank steht)."""
     now_ts = now_ts or int(time.time())
     start = now_ts - int(hours * 3600)
     ring = eng.live.since(start)
+    if hours > FINE_H:
+        last = eng.store.query("SELECT MAX(ts) AS ts FROM samples WHERE ts <= ?", (now_ts,))[0]["ts"] or 0
+        ring = [p for p in ring if p[0] > last]
     ring_start = ring[0][0] if ring else now_ts + 1
     names = {r.climate: r.name for r in eng.found.rooms}
 
