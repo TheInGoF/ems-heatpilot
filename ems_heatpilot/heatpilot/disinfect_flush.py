@@ -10,7 +10,8 @@ der wöchentlichen:
    niemand da, entfällt sie – der Speicher ist dann nicht mehr sicher heiß genug.
 3. Fällt der Speicher in dieser Zeit unter ``COLD_C`` (nur durch Zapfen möglich: Auskühlen dauert viel länger), drückt
    HeatPilot den Schalter „Desinfizieren“ **einmal** noch einmal: Der Kessel lädt sofort mit voller Leistung wieder bis zur
-   Desinfektionstemperatur. Läuft sein Programm noch, lädt er ohnehin – dann wartet HeatPilot.
+   Desinfektionstemperatur. Läuft sein Programm noch, lädt er ohnehin – dann wartet HeatPilot. Ebenso, solange das Haus
+   kalt ist (seit 0.84.7, ``dhw_away.house_cold``): Dann braucht es den Kessel für die Räume.
 
 Halten kann der Kessel die Temperatur beim Zapfen nicht (18 kW reichen bei 70 °C nur für etwa 4 l/min). Scheitert das
 Einschalten, gibt es eine Zeile im Protokoll, keine Meldung: Desinfiziert ist der Speicher schon. Der Stand liegt in
@@ -69,8 +70,10 @@ def step(ctl, ts: int) -> None:
     tank = ctl.tank()
     if flush.get("again") or ctl.pending or st.get("run") or tank is None or tank >= COLD_C:
         return
+    if ctl.eng.control_loop is not None and ctl.eng.dhw_rec is None:
+        return  # gerade gestartet: ob das Haus kalt ist, weiß erst der erste Takt
     running = (ctl.eng.states.get(ctl.entity_id) or {}).get("state") == "on"
-    if not running and rule.blocker(ctl.eng, ctl.entity_id) is None:
+    if not running and rule.blocker(ctl.eng, ctl.entity_id) is None and not dhw_away.house_cold(ctl.eng):
         ctl.pending = PENDING
 
 

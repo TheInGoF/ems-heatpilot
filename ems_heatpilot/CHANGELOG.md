@@ -2,6 +2,11 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.84.7
+- **Behoben – kaltes Haus nach der Rückkehr:** Die nachgeholte Desinfektion begann sofort bei der Ankunft und nahm den Räumen 35 bis 50 Minuten die Wärme. Jetzt gehen die Räume vor: Fehlt ihnen im Mittel mehr als 1 °C, wartet die Desinfektion, höchstens 4 Stunden. Das gilt auch für den wöchentlichen Termin. Eine Mitteilung sagt dir, wann sie spätestens kommt – bis dahin möglichst nicht duschen oder baden.
+- **Behoben:** Nach jeder Desinfektion hielt HeatPilot das Heizen zu lange an, weil der Schalter am Kessel eine volle Stunde an bleibt. Jetzt heizt es 3 Minuten nach dem Ende weiter.
+- **Spülphase:** Kein zweites Aufheizen, solange das Haus kalt ist.
+
 ## 0.84.6
 - **Einstellungen → Räume:** Thermostate, Fenster, Türen und Raumsensoren haben ein Suchfeld statt der langen Auswahlliste. Du suchst nach Bereich, Name oder Entität, siehst den aktuellen Wert und fügst das Gerät mit einem Tipp hinzu.
 - Ohne Eingabe zeigt die Liste nur passende Geräte. Alle anderen findet die Suche.

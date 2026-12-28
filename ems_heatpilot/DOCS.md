@@ -1391,7 +1391,10 @@ als Hinweis da; hält es 15 min an, kommt eine Meldung.
 - **Warmwasser lädt** (oder Sonderladung bzw. Desinfektion): Das Vorlauf-Soll bleibt unberührt – der Kessel lädt den
   Speicher über das 3-Wege-Ventil; auch die Prüfung wartet so lange. Nach einer Sonderladung bzw. Desinfektion
   (seit 0.56.5) bleibt das so, bis das Vorlauf-Soll des Kessels wieder niedrig ist (höchstens 4 h) – die Meldung fällt beim Halten der
-  Temperatur zwischendurch weg, der Kessel heizt aber weiter. Seit 0.49.3 zählt als Ladung auch, wenn der
+  Temperatur zwischendurch weg, der Kessel heizt aber weiter. Seit 0.84.7 gilt die Desinfektion als fertig, sobald der
+  Kessel nicht mehr lädt und sein Vorlauf-Soll auf dem Ruhewert steht (7 °C); 3 min später schreibt HeatPilot wieder.
+  Der Schalter „Desinfizieren“ zählt dann nicht mehr – er bleibt eine volle Stunde an, auch wenn der Kessel nach 35 min
+  fertig ist. Seit 0.49.3 zählt als Ladung auch, wenn der
   Kessel sein Lade-Soll schon zeigt, bevor „lädt“ gemeldet wird (mindestens 5 K über dem eigenen Vorlauf-Soll, während
   der Speicher unter seinem Soll ist), und noch 3 min nach der Meldung – ein Kessel ohne Regler setzt sein Soll für die
   Ladung selbst (z. B. 75 °C). Das ist dann weder ein Fehlschlag noch ein Anlass für das Schutz-Schreiben noch ein
@@ -2662,14 +2665,19 @@ Ist niemand zu Hause und keine Ankunft in Sicht, braucht niemand warmes Wasser:
   stammt aus kurzen Nachladungen und ist für einen kalten Speicher viel zu klein; sie gilt nur noch, wenn eine solche
   Ladung fehlt. Kommt jemand unerwartet, lädt der Kessel sofort.
 - **Desinfektion:** Ist das Haus zum Termin seit mindestens 24 h leer oder Urlaub eingetragen, setzt HeatPilot sie aus.
-  Es holt sie nach, sobald jemand zu Hause und wach ist (seit 0.83 nicht mehr schon vor der Ankunft – unterwegs heizt der
-  Kessel die Räume und das Warmwasser auf Komfort), und schickt dazu eine Mitteilung: **Das Wasser wird dann
+  Es holt sie nach, sobald jemand zu Hause und wach ist **und die Räume warm sind** (siehe unten), und schickt dazu eine
+  Mitteilung: **Das Wasser wird dann
   außer der Reihe sehr heiß** – der Kessel heizt über die eingestellten 70 °C hinaus, gemessen bis 76 °C. Warte nach
   längerer Abwesenheit mit dem Duschen, bis sie fertig ist. Bei kurzer Abwesenheit bleibt der Termin.
+- **Räume zuerst** (seit 0.84.7): Die Desinfektion belegt den Kessel 35 bis 50 min, so lange bekommt kein Raum Wärme.
+  Fehlt den Räumen im Mittel mehr als 1 °C bis zum Soll, wartet sie, höchstens 4 h – auch der wöchentliche Termin. Nach
+  der Rückkehr sagt dir eine Mitteilung Bescheid: bis dahin möglichst nicht duschen oder baden. Willst du sie
+  sofort, schalte „Desinfizieren“ in Home Assistant ein.
 - **Spülphase** (seit 0.83, nur nach einer nachgeholten Desinfektion): Die Desinfektion erhitzt nur den Speicher, die
   Leitungen werden erst beim Zapfen heiß. Ist der Speicher heiß und jemand da, kommt die Mitteilung „jetzt die
   Leitungen spülen“: jede Zapfstelle 3 bis 5 min ganz auf heiß. In den nächsten **3 Stunden** heizt der Kessel **einmal**
-  sofort wieder auf 70 °C, wenn der Speicher durchs Zapfen (auch ein Bad) unter 60 °C fällt. Danach gilt wieder der
+  sofort wieder auf 70 °C, wenn der Speicher durchs Zapfen (auch ein Bad) unter 60 °C fällt – aber nicht, solange das
+  Haus noch kalt ist. Danach gilt wieder der
   Komfortwert. Ganz halten kann er die 70 °C beim Zapfen nicht: 18 kW reichen dafür nur bis etwa 4 Liter pro Minute.
 - **Nimmt der Kessel 15 °C nicht an** (Prüfung 60 s nach dem Schreiben), ist das kein Fehler: Viele Kessel machen daraus
   30 °C. Seit 0.82.1 bleibt es dann bei diesem Wert, und der Kessel lädt erst unter 25 °C (Hysterese 5 K). Im

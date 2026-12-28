@@ -36,6 +36,8 @@ HINT_HEATPILOT = ("HeatPilot löst sie aus – zum Termin schaltet es den Schalt
 HINT_REGULATOR = ("Der Regler macht sie – er ist am Bus und desinfiziert selbst, seinen Termin hier eintragen; "
                   "HeatPilot löst sie erst aus, wenn kein Regler mehr am Bus ist")
 HINT_EMPTY = "Im leeren Haus ausgesetzt – HeatPilot holt sie nach, sobald jemand da ist"
+HINT_ROOMS = ("Erst die Räume: Die Desinfektion belegt den Kessel 35 bis 50 min, so lange heizt er nicht. Sie folgt, sobald "
+              "das Haus warm ist, spätestens nach 4 h. Früher: Schalter „Desinfizieren“ in Home Assistant einschalten")
 HINT_FLUSH = ("Spülphase nach der nachgeholten Desinfektion – jede Zapfstelle 3 bis 5 min ganz auf heiß laufen lassen, "
               "Vorsicht: sehr heiß. Fällt der Speicher dabei unter 60 °C, heizt der Kessel einmal nach")
 HINT_DRY = "Beobachten – zum Termin schreibt HeatPilot nur ins Protokoll, dass es die Desinfektion starten würde"
@@ -105,7 +107,9 @@ def info(eng, ctl=None, now_ts: float | None = None) -> dict:
     detected = (getattr(eng.dhw, "disinfects", None) or [None])[-1]
     failed = (who == "heatpilot" and (st.get("last") or {}).get("ok") is False
               and rule.failed_recently(st["last"], now_ts, eng.disinfect_ready_h()))
-    if paused:
+    if (st.get("waiting") or {}).get("rooms"):
+        text, hint = "Desinfektion: wartet auf warme Räume", HINT_ROOMS
+    elif paused:
         text, hint = "Desinfektion: im leeren Haus ausgesetzt", HINT_EMPTY
     elif (st.get("flush") or {}).get("until", 0) > now_ts:
         text, hint = "Desinfektion: Leitungen jetzt spülen", HINT_FLUSH

@@ -53,7 +53,7 @@ from . import boiler_rule as br
 from .boiler_rule import CHECK_MAX_S, CHECK_S, EMS_FRESH_S, MAX_FAILS, Decision, _c, decide_flow, decide_heating, shown
 from .boiler_status import (ACT_DRY, ACT_FAIL, ACT_FOREIGN, ACT_PAUSE, ACT_RESUME,  # noqa: F401
                             ACTIONS, LOG_ROOM, BoilerStatus)
-from .boiler_watch import (BLOCKED_NOTE_S, K_BLIND, K_BLOCKED, K_FAIL, K_FOREIGN, K_PAUSED,  # noqa: F401
+from .boiler_watch import (BLOCKED_NOTE_S, DHW_JUMP_K, K_BLIND, K_BLOCKED, K_FAIL, K_FOREIGN, K_PAUSED,  # noqa: F401
                            K_REJECTED, BoilerWatch, forget_rest_drops, same)
 from .dhw_control import special_running
 from .period_control import PeriodControl
@@ -67,7 +67,6 @@ WHATS = ("flow", "heating")
 ROLES = {"flow": "sel_flow_temp", "heating": "heating_activated"}
 _same = same  # wie bisher hier zu holen
 DHW_AFTER_S = 180  # 0.49.3: so lange nach „lädt“ gehört das Kessel-Soll noch der Warmwasser-Ladung
-DHW_JUMP_K = 5     # 0.49.3: so weit über dem eigenen Vorlauf-Soll gilt ein Kessel-Soll als Lade-Soll
 DHW_PRE_S = 90     # 0.77.2: so lange gilt ein Lade-Soll, solange der Kessel „lädt nicht“ meldet (sonst kommt die Meldung mit)
 SPECIAL_HOLD_MAX_S = 4 * 3600  # 0.56.5: nach einer Sonderladung höchstens so lange warten
 SAY_AGAIN_S = 3600  # 0.76: dieselbe Zeile (Vorlauf-Soll erneuert, übernommen) höchstens so oft im INFO-Log
@@ -152,12 +151,14 @@ class BoilerControl(BoilerStatus, BoilerWatch):
         auch ``DHW_AFTER_S`` nach dem Ende der Meldung (der Kessel zeigt sein Lade-Soll noch kurz) und schon, wenn er sein
         Lade-Soll zeigt, bevor „lädt“ gemeldet wird (``_dhw_setpoint``) – beides kein Fehlschlag, kein Schutz-Schreiben.
         Seit 0.56.5 nach einer Sonderladung (Desinfektion) so lange, bis der Kessel sein hohes Lade-Soll wieder verlassen
-        hat (``_special_hold``): die Meldung fällt zwischendurch weg, der Kessel heizt aber weiter mit seinem Soll."""
+        hat (``_special_hold``): die Meldung fällt zwischendurch weg, der Kessel heizt aber weiter mit seinem Soll.
+        Ist sein Programm fertig, der Schalter aber noch an, zählt er nicht mehr (0.84.7, ``_program_over``)."""
         now = time.time() if now is None else now
         sample = {"dhw_special": self.eng.dhw_special(), "dhw_disinfecting": flag(self.eng._boiler("dhw_disinfecting"))}
         special = special_running(self.eng, sample)
+        active = flag(self.eng._boiler("dhw_active"))
         # 0.68: auch, wenn der Messpunkt die Ladung erkennt (Meldung fehlt oder kommt später als „Heizbetrieb an“)
-        if flag(self.eng._boiler("dhw_active")) == 1 or special or getattr(self.eng, "dhw_now", False):
+        if not self._program_over(special, active) and (active == 1 or special or getattr(self.eng, "dhw_now", False)):
             self.state["dhw_ts"] = int(now)
             self.state.pop("dhw_pre_ts", None)  # 0.77.2: die Frist für ein Lade-Soll ohne Meldung beginnt danach neu
             if special:
@@ -238,8 +239,8 @@ class BoilerControl(BoilerStatus, BoilerWatch):
         st["stall"] = target.stall
         target = self._blind(ts, target)
         target = self._no_switch(target)
-        if not target.charging and self.charging(now):  # 0.49.3: auch kurz davor und danach (siehe ``charging``)
-            target = dataclasses.replace(target, charging=True)
+        if not target.charging or self.eng.dhw_special():  # 0.49.3: auch kurz davor und danach; 0.84.7: Sonderladung
+            target = dataclasses.replace(target, charging=self.charging(now))  # schon fertig, Schalter noch an?
         cur = {w: self.current(w) for w in WHATS}
         blocked = self.blocker(now) if mode == "heatpilot" else None
         if mode == "heatpilot":
@@ -515,7 +516,8 @@ class BoilerControl(BoilerStatus, BoilerWatch):
                 continue
             self._ch(what).pop("check")
             if what == "flow" and seen is not None and seen <= br.PUMP_FLOW + 0.5 and chk["value"] >= br.FLOW_MIN:
-                self._dropped(int(now), chk["value"])  # 0.76: hält es an, heizt der Kessel nicht – melden
+                if not st.get("program"):  # 0.84.7: vielleicht nimmt er es erst an, wenn der Schalter aus ist
+                    self._dropped(int(now), chk["value"])  # 0.76: hält es an, heizt der Kessel nicht – melden
                 continue  # 0.48.1: Kessel hat das Soll schon wieder verworfen – kein Fehlschlag, wird neu geschrieben
             if what == "heating" and seen and not chk["value"] and _resting(self.current("flow")):
                 continue  # 0.49.1: Kessel lässt den Heizbetrieb an, steht aber auf dem Ruhewert – heizt nicht

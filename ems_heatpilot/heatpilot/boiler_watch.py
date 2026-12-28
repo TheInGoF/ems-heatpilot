@@ -12,6 +12,7 @@ dessen ``state``, ``notifier``, ``eng``, ``paused``, ``_ch``, ``_log``, ``_save`
 * ``_dropped`` – der Kessel verwirft das Vorlauf-Soll gleich wieder (zeigt seinen Ruhewert): einzeln normal, hält es
   ``IGNORE_NOTE_S`` an, ohne dass ein Wert übernommen wurde, heizt er nicht (Störung, zu wenig Wasser) – Meldung mit
   Anlagendruck und Kesselstatus (seit 0.76, Anlass: 21.11.2026, 6 h ohne Heizen und ohne Hinweis).
+* ``_program_over`` – die Desinfektion ist fertig, ihr Schalter steht aber noch an (seit 0.84.7).
 * ``_settle`` – Meldungen abgleichen (Schalter nicht „heatpilot“, Pause aufgehoben, seit 1 h nichts Fremdes).
 """
 
@@ -35,6 +36,7 @@ BLOCKED_NOTE_S = 900   # gesperrt, nachdem HeatPilot schon geschrieben hat: nach
 REJECT_NOTE_S = 900    # Control weist ab: nach so langer Zeit melden …
 REJECT_CLEAR_S = 300   # … erledigt, wenn so lange nichts mehr abgewiesen wurde
 IGNORE_NOTE_S = 900    # 0.76: Kessel verwirft das Vorlauf-Soll so lange, ohne eines zu übernehmen: melden …
+DHW_JUMP_K = 5         # 0.49.3: so weit über dem eigenen Vorlauf-Soll gilt ein Kessel-Soll als Lade-Soll
 IGNORE_GAP_S = 300     # … ein Verwerfen zählt zur selben Folge, wenn das letzte höchstens so lange her ist
 
 
@@ -207,6 +209,26 @@ class BoilerWatch:
             if self.notifier is not None:
                 self.notifier.solved(K_IGNORED, f"Kessel nimmt das Vorlauf-Soll wieder an ({value} °C, nach {mins} min)",
                                      ts)
+
+    # -------------------------------------------------------------- Ende der Desinfektion
+    def _program_over(self, special: bool, active: int | None) -> bool:
+        """Ist das Programm des Kessels fertig, obwohl die Sonderladung (``special``) noch als laufend gilt? Der Schalter
+        „Desinfizieren“ bleibt eine volle Stunde an, das Programm braucht 33–48 min (sieben Sonntage im Log) – so lange
+        fehlte den Räumen die Wärme. Fertig: Der Kessel hat geladen (``active``), meldet jetzt „lädt nicht“ und sein
+        Vorlauf-Soll steht auf dem Ruhewert. Lädt er wieder oder zeigt er ein Lade-Soll, läuft es weiter. Ohne
+        „lädt“-Meldung zählt der Schalter wie bisher."""
+        st, flow = self.state, self.current("flow")
+        if not special:
+            st.pop("program", None)
+        elif active == 1:
+            st["program"] = "läuft"
+        elif st.get("program") == "läuft" and active == 0 and flow is not None and flow <= PUMP_FLOW + CHECK_TOL_K:
+            st["program"] = "fertig"
+        elif st.get("program") == "fertig" and flow is not None:
+            last = (self._ch("flow").get("last") or {}).get("value")
+            if flow >= (self.eng.cfg.max_flow_temp if last is None else last) + DHW_JUMP_K:
+                st["program"] = "läuft"
+        return st.get("program") == "fertig"
 
     # -------------------------------------------------------------- Meldungen
     def _settle(self, ts: int) -> None:

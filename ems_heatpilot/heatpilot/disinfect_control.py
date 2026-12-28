@@ -20,6 +20,8 @@ Je Schritt (30-s-Takt von ``main.disinfect_step``: ``plan``, danach ``apply``):
    ausgesetzt und vorgemerkt (``owed``). Sobald jemand da und wach ist, holt HeatPilot ihn nach – mit
    Mitteilung, weil das Wasser dann außer der Reihe heiß wird. Lief inzwischen eine Desinfektion, entfällt das.
    Danach folgt die Spülphase für die Leitungen (seit 0.83, ``disinfect_flush``).
+   **Räume zuerst** (seit 0.84.7, ``dhw_away.rooms_first``): Ist das Haus noch kalt, wartet jeder Termin darauf. Wer
+   nicht warten will, schaltet „Desinfizieren“ selbst ein – HeatPilot übernimmt den Ablauf.
 4. **Beobachten** vom Einschalten an: Erreicht der Speicher die Desinfektionstemperatur − 3 K, ist sie gelungen (lag
    er schon beim Einschalten darüber, erst die volle Temperatur); sonst nach Ladedauer laut Modell + 60 min ein
    Fehlschlag mit Meldung (``K_FAIL``, Problem-Sensor). Der nächste Erfolg meldet „wieder in Ordnung“. Scheitert schon
@@ -46,14 +48,14 @@ from .config import WEEKDAYS
 from .dhw_rule import EMS_FRESH_S, _c
 from .discovery_roles import BOILER_ROLES
 from .disinfect_status import ACT_ABORT, ACT_DONE, ACT_DRY, ACT_FAIL, ACT_MISSED, ACT_SKIP, LOG_ROOM, DisinfectStatus
-from .values import num
+from .values import local, num
 
 log = logging.getLogger(__name__)
 
 KV = "disinfect_control.state"
 # Schlüssel der Meldungen (notify.Notifier) – Anfang „disinfect_“ (``settle`` schließt alle anderen still)
 K_FAIL, K_MISSED = "disinfect_failed", "disinfect_missed"
-N_LATE = "disinfect_late"  # Mitteilung ohne Problem: Termin wird nachgeholt
+N_LATE = "disinfect_late"  # Mitteilung ohne Problem: Termin wird nachgeholt bzw. wartet dafür auf warme Räume
 
 
 def _when(dt: datetime) -> str:
@@ -192,15 +194,24 @@ class DisinfectControl(DisinfectStatus):
             return
         self._arrange(ts, k, lab)
 
-    def _arrange(self, ts: int, k: str, lab: str) -> None:
-        """Einschalten vormerken – solange ein Hindernis besteht, warten (mit Grund)."""
-        st, why = self.state, rule.blocker(self.eng, self.entity_id)
-        if why:
-            w = st.get("waiting") if (st.get("waiting") or {}).get("due") == k else None
-            st["waiting"] = {"due": k, "label": lab, "why": why, "since": (w or {}).get("since", ts)}
+    def _arrange(self, ts: int, k: str, lab: str, owed: dict | None = None) -> None:
+        """Einschalten vormerken – solange ein Hindernis besteht oder die Räume vorgehen, warten (mit Grund)."""
+        st, why, rooms = self.state, rule.blocker(self.eng, self.entity_id), None
+        w = st.get("waiting") if (st.get("waiting") or {}).get("due") == k else None
+        since = (w or {}).get("since", ts)
+        if not why and (self.eng.states.get(self.entity_id) or {}).get("state") != "on":  # an: jemand will sie jetzt
+            why = rooms = dhw_away.rooms_first(self.eng, ts, since, owed is not None)
+        if not why:
+            st.pop("waiting", None)
+            self.pending = k
             return
-        st.pop("waiting", None)
-        self.pending = k
+        st["waiting"] = {"due": k, "label": lab, "why": why, "since": since, **({"rooms": True} if rooms else {})}
+        if owed is not None and rooms == dhw_away.ROOMS and not owed.get("told"):
+            owed["told"] = ts
+            if self.notifier is not None:
+                self.notifier.info(N_LATE, f"Desinfektion {lab} folgt, sobald die Räume warm sind, spätestens um "
+                                          f"{local(since + dhw_away.ROOMS_MAX_S):%H:%M} – bis dahin möglichst nicht "
+                                          "duschen oder baden")
 
     # -------------------------------------------------------------- leeres Haus (0.82)
     def _postpone(self, ts: int, t: datetime) -> None:
@@ -220,7 +231,7 @@ class DisinfectControl(DisinfectStatus):
         if owed and (rule.regulator_does_it(self.eng) or (ran is not None and ran > owed["since"])):
             owed = st.pop("owed") and None  # inzwischen gelaufen bzw. macht jetzt der Regler
         if owed and self.mode == "heatpilot" and dhw_away.needed(self.eng):
-            self._arrange(ts, owed["due"], owed["label"])
+            self._arrange(ts, owed["due"], owed["label"], owed)
         else:
             st.pop("waiting", None)
 

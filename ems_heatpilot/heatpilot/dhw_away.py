@@ -11,19 +11,27 @@ trotzdem über dem Minimum (rund 1,4 kWh am Tag) und desinfizierte ihn jede Woch
   schaltet ``DisinfectControl`` nicht ein, sondern merkt den Termin vor (``owed``). Nachgeholt wird er, sobald jemand da
   und wach ist (``needed``, seit 0.83 nicht mehr schon vor der Ankunft: Unterwegs gehört der Kessel den Räumen, und
   kommt doch niemand, wäre die Wärme verloren). Bei kurzer Abwesenheit bleibt der Termin.
+* **Räume zuerst** (``rooms_first``, seit 0.84.7): Die Desinfektion belegt den Kessel 35–50 min, so lange bekommt kein
+  Raum Wärme. Bis 0.84.6 begann sie in der Minute der Ankunft, und das Haus blieb kalt. Fehlt den Räumen im Mittel mehr
+  als ``COLD_K``, wartet sie – höchstens ``ROOMS_MAX_S``, dann geht das hygienisch sichere Wasser vor.
 
 Nur Regeln, schreibt nichts.
 """
 
 from __future__ import annotations
 
-from . import dhw_lead
+from . import dhw_lead, room_contacts
 from .dhw_rule import LOW_C
 from .dhw_target import VACATION
 from .values import num
 
 EMPTY_S = 24 * 3600         # so lange muss das Haus leer sein, bis ein Desinfektionstermin ausfällt (Urlaub: sofort)
 LOW_RETRY_S = 7 * 86400     # nimmt der Kessel ``LOW_C`` nicht an, so lange gilt sein kleinster Wert
+COLD_K = 1.0                # fehlt den Räumen im Mittel mehr, ist das Haus kalt
+SETTLE_S = 600              # so lange nach der Rückkehr, bis die Räume sicher ihr neues Soll haben
+ROOMS_MAX_S = 4 * 3600      # länger wartet die Desinfektion nicht auf warme Räume
+ROOMS = "die Räume sind noch kalt und gehen vor (höchstens 4 h)"
+SETTLES = "gerade kam jemand nach Hause – HeatPilot prüft, ob die Räume warm sind"
 WAITS = "niemand zu Hause – HeatPilot holt sie nach, sobald jemand da ist"
 PAUSED = "im leeren Haus ausgesetzt, wird bei der Rückkehr nachgeholt"
 
@@ -77,3 +85,21 @@ def needed(eng) -> bool:
     rec, people = eng.dhw_rec, list(eng.persons.values())
     return (rec is not None and not rec.get("away") and not rec.get("drop")
             and (not people or any(p.home for p in people)))
+
+
+def house_cold(eng) -> bool:
+    """Fehlt den Räumen im Mittel mehr als ``COLD_K`` bis zum Soll? Zu warme Räume zählen 0, gelüftete gar nicht. Das
+    Mittel, damit ein einzelner Raum, der nie ganz warm wird, die Desinfektion nicht aufhält."""
+    gaps = [max(x[2] - x[1], 0.0) for r in eng.found.rooms if not r.ems and not room_contacts.paused(eng, r)
+            and (x := eng.room_reading(r)) is not None and None not in x[1:3]]
+    return bool(gaps) and sum(gaps) / len(gaps) > COLD_K
+
+
+def rooms_first(eng, ts: float, since: float, back: bool) -> str | None:
+    """Warum die Desinfektion noch auf die Räume wartet – None: Sie darf laufen. ``since``: Beginn des Wartens;
+    ``back``: nachgeholt nach der Rückkehr, da stellt der nächste Takt das Raumsoll erst um (``SETTLE_S``)."""
+    if not eng.found.rooms or ts - since >= ROOMS_MAX_S:
+        return None
+    if house_cold(eng):
+        return ROOMS
+    return SETTLES if back and ts - since < SETTLE_S else None
