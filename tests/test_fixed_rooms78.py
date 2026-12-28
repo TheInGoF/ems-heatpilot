@@ -8,7 +8,7 @@ from copy import deepcopy
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from heatpilot import backfill, card_bridge, config, fixed_rooms, floor_limit, main, room_identity, valve_since
+from heatpilot import backfill, card_bridge, config, fixed_rooms, floor_limit, main, room_identity, valve_since, web
 from heatpilot.control import ControlError
 from heatpilot.ha_client import HAClient
 from heatpilot.web import make_app
@@ -290,12 +290,17 @@ def test_invalid_valve_or_room_controllers_leave_saved_room_intact(tmp_path, mon
     asyncio.run(scenario())
 
 
+def picker() -> str:
+    """Gerätesuche der Raumseite (0.84.6)."""
+    return (web.STATIC / "geraetewahl.js").read_text(encoding="utf-8")
+
+
 def test_editor_keeps_room_and_independent_sensors_on_swap(tmp_path):
     from test_ui_v361 import script, source
     from test_ui_v43 import run_js
 
     js = script()
-    names = ("ROOM_SEL", "sibling", "climateEntities", "isTemp", "deviceOptions", "addDevice", "removeDevice",
+    names = ("ROOM_SEL", "sibling", "climateEntities", "isTemp", "addDevice", "removeDevice",
              "roomModel", "STAGE_NAME", "fixedTiles", "collect")
     result = run_js(tmp_path, """
 const SET = {layout: [{id:"r1", key:"climate.tado", name:"Wohnzimmer", comfort:22, managed:true,
@@ -308,13 +313,13 @@ const roomChanged = () => fixedTiles();
 ROOM_SEL = "0";
 removeDevice("devices", 0);
 const empty = $("room-tiles").innerHTML;
-const options = deviceOptions("climate"), co2 = deviceOptions("co2");
-$("fr-climate").value = "climate.shelly"; addDevice("climate");
-$("fr-sensor").value = "sensor.co2"; addDevice("co2");
+const ids = (kind) => pickDevices(kind).map((e) => e.id).join(" ");
+const options = ids("climate"), co2 = ids("co2");
+addDevice("climate", "climate.shelly"); addDevice("co2", "sensor.co2");
 const emCollect = (o) => o;
 Object.setPrototypeOf(ELS, new Proxy({}, {get: (_, k) => k.startsWith("f-") ? {value:""} : undefined}));
-out({empty, options, co2, assigned:deviceOptions("climate"), layout:collect().fixed_rooms});
-""", extra="\n".join(source(js, name) for name in names) + "\n")
+out({empty, options, co2, assigned:ids("climate"), layout:collect().fixed_rooms});
+""", extra=picker() + "\n".join(source(js, name) for name in names) + "\n")
     assert "ohne Thermostat" in result["empty"] and "Wohnzimmer" in result["empty"]
     assert "climate.shelly" in result["options"] and "climate.anlage" not in result["options"]
     assert "sensor.co2" in result["co2"] and "climate.shelly" not in result["assigned"]

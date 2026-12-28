@@ -22,7 +22,8 @@ import os
 
 from aiohttp import web
 
-ALLOWED_GET = ("/", "/icon.svg", "/wartung.js", "/api/heat", "/api/summary", "/api/heat_stop")  # summary: die Startzeile der Seite (nur lesen)
+# Seite mit ihren Skripten, Heizen und die Startzeile (summary) – nur lesen
+ALLOWED_GET = ("/", "/icon.svg", "/wartung.js", "/geraetewahl.js", "/api/heat", "/api/summary", "/api/heat_stop")
 # Bedienen wie im Reiter „Heizen“: Boost, zurück zum Zeitplan, Soll, Betriebsart – nie die Pause (hält die Steuerung
 # an) und nie Einstellungen, Diagnose oder Export
 ALLOWED_POST = ("/api/heat/boost", "/api/heat/schedule", "/api/heat/temp", "/api/heat/mode",

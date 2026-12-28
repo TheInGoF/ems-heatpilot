@@ -792,6 +792,16 @@ details.ov-fold > .card { border: 0; padding: 0; margin: 8px 0 0; background: no
 .battery-row .level { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .battery-row .msg-err { grid-column: 1 / -1; color: var(--err-text); }
 .fr-room .fr-line > .fr-thermostat { flex-basis: 210px; }
+.fr-pick { scroll-margin-top: var(--s4); }
+.fr-line > .fr-search { flex: 3 1 210px; min-width: 0; font: inherit; font-size: 16px; padding: 6px 8px; border-radius: var(--r-s); border: 1px solid var(--border); background: var(--bg); color: var(--text-primary); }  /* 16 px: kein Hineinzoomen am iPhone */
+.fr-hits { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--r); margin: var(--s2) 0; }
+.fr-pick-head { position: sticky; top: 0; display: flex; justify-content: space-between; gap: var(--s2); padding: var(--s2) var(--s3); background: var(--surface-2); color: var(--text-secondary); font-size: var(--fs-small); }
+.fr-hit { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 44px; padding: var(--s2) var(--s3); border: 0; border-top: 1px solid var(--border); background: none; color: var(--text-primary); font: inherit; font-size: var(--fs-text); text-align: left; cursor: pointer; }
+.fr-hit:hover, .fr-hit:focus-visible { background: var(--surface-2); }
+.fr-hit span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fr-hit small { display: block; color: var(--text-secondary); font-size: var(--fs-small); }
+.fr-hit b { white-space: nowrap; }
+.fr-hits .fr-note { padding: 0 var(--s3); }
 .fr-room .fr-id { font-size: var(--fs-small); color: var(--text-secondary); overflow-wrap: anywhere; }
 .fr-room .fr-delete { margin-top: var(--s4); color: var(--err-text); }
 .fr-room .field { min-width: 0; overflow-wrap: anywhere; }
@@ -1176,6 +1186,7 @@ ul.rules li { margin: 3px 0; }
 </main>
 <div id="tip"></div>
 <script src="wartung.js"></script>
+<script src="geraetewahl.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const fmt = (v, d = 1) => v === null || v === undefined || Number.isNaN(v) ? "–" : Number(v).toLocaleString("de-DE", { maximumFractionDigits: d, minimumFractionDigits: 0 });
@@ -4535,21 +4546,8 @@ function removeRoom() {
   if (r.id && !confirm(`Raum „${r.name}“ mit allen Zuordnungen entfernen? Für einen Gerätetausch genügt „Thermostat entfernen“. Die gespeicherten Messwerte bleiben erhalten.`)) return;
   SET.layout.splice(Number(ROOM_SEL), 1); roomsDirty(); modeHint(); setBack();
 }
-function deviceOptions(kind) {
-  const assigned = new Set(SET.layout.flatMap((r) => r.devices.map((d) => d.climate)));
-  const sensors = new Set(SET.layout[ROOM_SEL].sensors.map((s) => s.entity));
-  const options = kind === "climate" ? climateEntities().filter((e) => !assigned.has(e.id) && !e.ems && !e.ac && (ROOM_SHOW_HIDDEN || !ROOM_HIDE.has(e.id)))
-    : ENT.filter((e) => !sensors.has(e.id) && e.sensor_kinds?.includes(kind));
-  const match = (e) => ({ temperature: isTemp(e), humidity: e.device_class === "humidity" || e.unit === "%",
-    window: ["window", "opening"].includes(e.device_class), door: ["door", "garage_door", "opening"].includes(e.device_class), co2: e.device_class === "carbon_dioxide" || e.unit === "ppm",
-    air_quality: ["aqi", "pm25", "pm10", "volatile_organic_compounds"].includes(e.device_class) }[kind]);
-  if (kind !== "climate") options.sort((a, b) => Number(match(b)) - Number(match(a)) || a.name.localeCompare(b.name, "de"));
-  return `<option value="">${options.length ? "Gerät auswählen …" : "Keine freien Geräte"}</option>` +
-    options.map((e) => `<option value="${esc(e.id)}">${esc([e.area, e.name, e.id].filter(Boolean).join(" · "))}</option>`).join("");
-}
-function addDevice(kind) {
-  const r = SET.layout[ROOM_SEL], id = $(["window", "door", "climate"].includes(kind) ? "fr-" + kind : "fr-sensor").value;
-  if (!id) return;
+function addDevice(kind, id) {
+  const r = SET.layout[ROOM_SEL];
   if (kind === "climate") {
     const e = ENT.find((x) => x.id === id);
     ROOM_HIDE.delete(id);
@@ -4683,11 +4681,7 @@ function temperatureSources(r) {
       `<div class="fr-source-grid">${rows.join("")}</div>` : "") + "</div>";
 }
 function contactFields() {
-  return ["window", "door"].map((kind) =>
-    `<div class="fr-line"><label for="fr-${kind}">${SENSOR_LABELS[kind]}</label>` +
-    `<select class="sel" id="fr-${kind}">${deviceOptions(kind)}</select>` +
-    `<button type="button" class="btn" onclick="addDevice('${kind}')">${kind === "window" ? "Fenster" : "Tür"} hinzufügen</button></div>`
-  ).join("");
+  return ["window", "door"].map((kind) => pickRow(kind)).join("");
 }
 function drawRoom() {
   const r = SET.layout[ROOM_SEL], ems = r.devices.some((d) => ENT.find((e) => e.id === d.climate)?.ems);
@@ -4709,13 +4703,12 @@ function drawRoom() {
     sensors(true) + contactFields() +
     `<div class="fr-title">Thermostate</div><p class="fr-note">Beim Wechsel bleiben Raumwerte, Einstellungen und Raummodell erhalten. Das Ventil lernt neu.</p>` +
     (r.devices.length ? r.devices.map(attachedThermostat).join("") : '<p class="muted">Ohne Thermostat wird hier nur gemessen.</p>') +
-    `<div class="fr-line"><select class="sel" id="fr-climate" aria-label="Thermostat">${deviceOptions("climate")}</select><button class="btn" onclick="addDevice('climate')">Thermostat hinzufügen</button></div>` +
+    pickRow("climate") +
     (ROOM_HIDE.size ? `<button class="lnk" onclick="ROOM_SHOW_HIDDEN=!ROOM_SHOW_HIDDEN; drawRoom()">Ausgeblendete Thermostate ${ROOM_SHOW_HIDDEN ? "verbergen" : "anzeigen"}</button>` : "") +
     (r.devices.length > 1 ? '<p class="fr-note">Mehrere Heizkörper im selben Raum? Lass „Raumregler“ bei allen aus. Bei Ventilsteuerung erhalten sie dasselbe Öffnungsziel. Mit Raumregler wird nur dieses eine Gerät angesteuert.</p>' : "") +
-    `<div class="fr-title">Raumsensoren</div><p class="fr-note">Hier fügst du Temperatur-, Feuchte-, CO₂- und Luftqualitätssensoren hinzu. Oben wählst du, welche Temperaturen zählen.</p>` +
-    sensors(false) + `<div class="fr-line"><select class="sel" id="fr-kind" aria-label="Sensortyp" onchange="$('fr-sensor').innerHTML=deviceOptions(this.value)">` +
-    Object.entries(SENSOR_LABELS).filter(([k]) => !["window", "door"].includes(k)).map(([k, label]) => `<option value="${k}">${label}</option>`).join("") +
-    `</select><select class="sel" id="fr-sensor" aria-label="Sensor">${deviceOptions("temperature")}</select><button class="btn" onclick="addDevice($('fr-kind').value)">Sensor hinzufügen</button></div>` +
+    `<div class="fr-title">Raumsensoren</div><p class="fr-note">Typ wählen, suchen und einen Treffer antippen, um ihn hinzuzufügen. Oben wählst du, welche Temperaturen zählen.</p>` +
+    sensors(false) + pickRow("temperature", `<select class="sel" id="fr-kind" aria-label="Sensortyp" onchange="pickKind(this)">` +
+    Object.entries(SENSOR_LABELS).filter(([k]) => !["window", "door"].includes(k)).map(([k, label]) => `<option value="${k}">${label}</option>`).join("") + "</select>") +
     (r.devices.length ? `<div class="r-relearn" data-climate="${esc(r.key)}">${relearnHtml(r.key)}</div>` : "") +
     '<button class="btn small fr-delete" onclick="removeRoom()">Raum entfernen</button></div>';
 }

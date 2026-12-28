@@ -165,12 +165,13 @@ def test_close_threshold_small_openings_and_hand_hold():
 
 
 def test_room_editor_checks_sources_and_offers_separate_contact_fields(tmp_path):
+    from test_fixed_rooms78 import picker
     from test_ui_v361 import script, source
     from test_ui_v43 import run_js
 
     js = script()
     names = ("ROOM_SEL", "temperatureHint", "temperatureSources", "fixedInput", "contactFields",
-             "SENSOR_LABELS", "sensorValue", "sensorList", "isTemp", "deviceOptions", "addDevice", "removeDevice")
+             "SENSOR_LABELS", "sensorValue", "sensorList", "isTemp", "addDevice", "removeDevice")
     result = run_js(tmp_path, """
 const r = {devices: [{climate:"climate.trv"}], sensors:[{kind:"temperature", entity:"sensor.tisch"}]};
 const SET = {layout:[r]}, ENT = [
@@ -184,16 +185,15 @@ const auto = temperatureSources(r), fields = contactFields();
 $("fr-sources").querySelectorAll = () => [{dataset:{source:"climate.trv"}}];
 fixedInput({dataset:{source:"climate.trv"},matches:()=>false});
 const picked = temperatureSources(r);
-$("fr-door").value = "binary_sensor.t"; addDevice("door");
-$("fr-window").value = "binary_sensor.f"; addDevice("window");
+addDevice("door", "binary_sensor.t"); addDevice("window", "binary_sensor.f");
 const values = sensorList({sensors:[{kind:"door",value:"on"},{kind:"window",value:"off"}]});
 removeDevice("sensors", 0);
 out({auto,picked,fields,values,r});
-""", extra="\n".join(source(js, name) for name in names) + "\n")
+""", extra=picker() + "\n".join(source(js, name) for name in names) + "\n")
     assert 'data-source="sensor.tisch" checked' in result["auto"]
     assert 'data-source="climate.trv" checked' in result["picked"]
     assert 'data-source="sensor.tisch" checked' not in result["picked"]
     assert "19,9 °C" in result["picked"] and result["r"]["temperature_sources"] == ["climate.trv"]
-    assert 'id="fr-door"' in result["fields"] and 'id="fr-window"' in result["fields"]
+    assert 'data-kind="door"' in result["fields"] and 'data-kind="window"' in result["fields"]
     assert [s["kind"] for s in result["r"]["sensors"]] == ["door", "window"]
     assert "Türkontakt · offen" in result["values"] and "Fensterkontakt · geschlossen" in result["values"]

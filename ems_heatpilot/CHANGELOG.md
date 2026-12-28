@@ -2,6 +2,10 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.84.6
+- **Einstellungen → Räume:** Thermostate, Fenster, Türen und Raumsensoren haben ein Suchfeld statt der langen Auswahlliste. Du suchst nach Bereich, Name oder Entität, siehst den aktuellen Wert und fügst das Gerät mit einem Tipp hinzu.
+- Ohne Eingabe zeigt die Liste nur passende Geräte. Alle anderen findet die Suche.
+
 ## 0.84.5
 - **Zwei Personen im selben Auto:** Der Abgleich der beiden Handys gilt nur noch, wenn beide in der letzten Stunde denselben Weg hatten. Zufällig gleich weit weg zu sein, reicht nicht mehr.
 

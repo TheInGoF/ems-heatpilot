@@ -282,7 +282,7 @@ const r = {devices: [], sensors: [{kind:"temperature", entity:"sensor.tisch"}, {
 const SET = {layout: [r]}, roomChanged = () => {}, ENT = ["a","b"].map((id) =>
   ({id: "climate." + id, platform:"mqtt", valve_only:true, valve_suggestion:"number." + id + "_valve_position"}));
 ROOM_SEL = "0";
-for (const e of ENT) { $("fr-climate").value = e.id; addDevice("climate"); }
+for (const e of ENT) addDevice("climate", e.id);
 delete r.devices[1].valve_pos; adoptValve(1);
 const choose = (value) => fixedInput({id:"fr-temperature", value, dataset:{}, matches:()=>false});
 choose("sensor.tisch");

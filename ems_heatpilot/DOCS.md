@@ -1789,11 +1789,13 @@ Neue Geräte erscheinen in der Auswahl und du bestimmst, in welchen Raum sie geh
 
 1. Wähle eine Kachel oder **+ Raum anlegen**, gib einen Namen ein und prüfe Komforttemperatur und
    [Fußbodenheizung](#fußbodenheizung-je-raum). Du kannst einen Raum auch ohne Geräte speichern.
-2. Unter **Thermostate** wählst du eine `climate`-Entität und dann **Thermostat hinzufügen**.
+2. Unter **Thermostate** tippst du ins Suchfeld und dann auf einen Treffer, um das Thermostat hinzuzufügen.
    Unter **Regelung und Gerätesensoren** findest du die Ventilstellung, die Voreinstellung am Heizkörper
    und die zum Gerät gehörenden Sensoren. Ein Thermostat kann nur einem Raum zugeordnet sein.
-3. Unter **Raumsensoren** wählst du Typ und Entität und klickst auf **Sensor hinzufügen**. Wiederhole
-   das für jeden weiteren Sensor. Bei der Luftfeuchte zählt das Mittel der gültigen Raumfühler.
+3. Unter **Raumsensoren** wählst du den Typ, tippst ins Suchfeld und dann auf einen Treffer. Wiederhole
+   das für jeden weiteren Sensor. Gesucht wird in Bereich, Name und Entität, auch mit mehreren Wörtern
+   (z. B. „küche temp“). Ohne Eingabe stehen nur Geräte mit passender Geräteklasse oder Einheit in der
+   Liste, die Suche findet auch alle anderen (seit 0.84.6). Bei der Luftfeuchte zählt das Mittel der gültigen Raumfühler.
    CO₂ und Luftqualität zeigen den aktuellen Zustand unter **Heizen**.
 4. Wähle oben **Maßgebende Raumtemperatur**. Mit **Bevorzugt …** hat ein bestimmter Raumfühler
    oder ein bestimmtes Thermostat Vorrang, solange ein aktueller Messwert vorliegt.
@@ -2195,7 +2197,7 @@ Er hilft nur, solange es die alte Integration gibt; was HeatPilot von ihm gelese
 
 1. Öffne **Einstellungen → Räume → Wohnzimmer**. Klicke beim Tado auf **Thermostat entfernen**.
    Falls das Shelly noch nicht eingerichtet ist, kannst du jetzt speichern und später weitermachen.
-2. Wähle das Shelly TRV und klicke auf **Thermostat hinzufügen**. Prüfe die automatisch erkannte
+2. Suche unter **Thermostate** das Shelly TRV und tippe es an. Prüfe die automatisch erkannte
    **Ventilstellung (0–100 %)**. Bei mehreren Treffern wählst du „Valve position“ dieses Shelly.
    Füge den zweiten Heizkörper genauso hinzu und lasse **Raumregler** bei beiden aus.
 3. Prüfe **„macht mit“**, **Maßgebende Raumtemperatur** und die Voreinstellung und klicke auf **Speichern**.

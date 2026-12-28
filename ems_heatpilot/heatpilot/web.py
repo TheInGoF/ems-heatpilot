@@ -107,8 +107,8 @@ def make_app(app) -> web.Application:
         # unverändert antwortet der Server mit 304
         return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
-    async def wartung(_req):  # 0.80: Übersicht → Wartung
-        return web.FileResponse(STATIC / "wartung.js", headers={"Cache-Control": "no-cache"})
+    async def script(req):  # 0.80: Übersicht → Wartung, 0.84.6: Geräte im Raum suchen
+        return web.FileResponse(STATIC / req.path.lstrip("/"), headers={"Cache-Control": "no-cache"})
 
     async def icon(_req):
         return web.FileResponse(STATIC / "icon.svg", headers={"Cache-Control": "max-age=86400"})
@@ -558,7 +558,8 @@ def make_app(app) -> web.Application:
 
     web_app.router.add_get("/", index)
     web_app.router.add_get("/icon.svg", icon)
-    web_app.router.add_get("/wartung.js", wartung)
+    web_app.router.add_get("/wartung.js", script)
+    web_app.router.add_get("/geraetewahl.js", script)
     web_app.router.add_get("/api/summary", summary)
     web_app.router.add_get("/api/history", history)
     web_app.router.add_get("/api/settings", get_settings)
