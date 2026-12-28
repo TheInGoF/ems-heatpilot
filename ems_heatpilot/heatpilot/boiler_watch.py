@@ -213,8 +213,8 @@ class BoilerWatch:
     # -------------------------------------------------------------- Ende der Desinfektion
     def _program_over(self, special: bool, active: int | None) -> bool:
         """Ist das Programm des Kessels fertig, obwohl die Sonderladung (``special``) noch als laufend gilt? Der Schalter
-        „Desinfizieren“ bleibt eine volle Stunde an, das Programm braucht 33–48 min (sieben Sonntage im Log) – so lange
-        fehlte den Räumen die Wärme. Fertig: Der Kessel hat geladen (``active``), meldet jetzt „lädt nicht“ und sein
+        „Desinfizieren“ bleibt eine volle Stunde an (acht Termine im Log), das Programm brauchte 33 bzw. 48 min – bis
+        dahin fehlte den Räumen die Wärme. Fertig: Der Kessel hat geladen (``active``), meldet jetzt „lädt nicht“ und sein
         Vorlauf-Soll steht auf dem Ruhewert. Lädt er wieder oder zeigt er ein Lade-Soll, läuft es weiter. Ohne
         „lädt“-Meldung zählt der Schalter wie bisher."""
         st, flow = self.state, self.current("flow")
