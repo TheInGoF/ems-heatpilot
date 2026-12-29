@@ -48,8 +48,8 @@ import math
 from dataclasses import dataclass, field
 
 from . import boiler_rule as br
-from . import (away_run, balance_auto, boiler_power, boiler_stall, fill_mode, floor_limit, guards, preview, room_contacts,
-               room_lead, valve_dry)
+from . import (analysis, away_run, balance_auto, boiler_power, boiler_stall, fill_mode, floor_limit, guards, preview,
+               room_contacts, room_lead, valve_dry)
 from .dhw_control import special_running
 
 NEW_ROOM_FLOW = 45        # 0.74: Raum ohne Raummodell wartet mit weit offenem Ventil – mindestens so viel Vorlauf
@@ -72,7 +72,7 @@ class Target:
     boost_k: int = 0                 # Takt-Boost (4.), wirksam
     boost_wanted: bool = False
     waiting: list = field(default_factory=list)   # Räume, die unter Soll mit offenem Ventil warten
-    cycling: dict | None = None      # Brennerstarts und Laufzeit der letzten Stunde
+    cycling: dict | None = None      # Brennerstarts, mittlere und längste Laufzeit der letzten Stunde
     cap: float | None = None         # Fußboden-Grenze jetzt (5.)
     cap_why: str | None = None
     limited: bool = False            # Grenze (5./6.) hat den Wert gesenkt
@@ -241,7 +241,7 @@ def compute(eng, now_ts: int, boost: dict | None = None, bounds: tuple | None = 
     value, reason = _new_rooms(eng, readings, value, hi, reason)  # 0.74
     common["stall"], stalled = boiler_stall.step(stall, _stall_rooms(eng, readings, run.floors), now_ts, hi - value)
     sk = min(int(common["stall"]["k"]), hi - value)
-    cyc = valve_dry.cycling(eng.store, now_ts)
+    cyc = {**valve_dry.cycling(eng.store, now_ts), "long_min": analysis.longest_run(eng.store, now_ts)}
     wanted = bool(cyc["cycling"] and opened)  # 0.50: nur am Takten (ein Ventil offen) – nicht mehr an einem Raum
     new_boost = br.boost_step(boost, wanted, now_ts, hi - value - sk, settled=False)
     k = min(int(new_boost["k"]), hi - value - sk)

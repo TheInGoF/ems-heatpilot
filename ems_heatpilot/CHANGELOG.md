@@ -2,6 +2,9 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.84.8
+- **Behoben – zu lange Pausen trotz kalter Räume:** Lief der Brenner lange durch, sperrte HeatPilot den nächsten Start trotzdem für 25 Minuten, weil die Räume die Wärme angeblich nicht abnehmen. Jetzt zählt, wie lange der Brenner wirklich lief: Warten Räume auf Wärme, sind es 15 Minuten. Taktet der Kessel, bleibt es bei 25.
+
 ## 0.84.7
 - **Behoben – kaltes Haus nach der Rückkehr:** Die nachgeholte Desinfektion begann sofort bei der Ankunft und nahm den Räumen 35 bis 50 Minuten die Wärme. Jetzt gehen die Räume vor: Fehlt ihnen im Mittel mehr als 1 °C, wartet die Desinfektion, höchstens 4 Stunden. Das gilt auch für den wöchentlichen Termin. Eine Mitteilung sagt dir, wann sie spätestens kommt – bis dahin möglichst nicht duschen oder baden.
 - **Behoben:** Nach jeder Desinfektion hielt HeatPilot das Heizen zu lange an, weil der Schalter am Kessel eine volle Stunde an bleibt. Jetzt heizt es 3 Minuten nach dem Ende weiter.

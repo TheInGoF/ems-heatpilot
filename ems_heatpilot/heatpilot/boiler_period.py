@@ -18,6 +18,10 @@ Regel ``want`` – aus dem Ziel des Schritts (``boiler_flow.Target``):
   Dann kann der Brenner auf kleinster Stufe durchlaufen; geht er doch einmal aus, soll ein neuer Start nicht 25 min
   warten. 10 min lassen auch im ungünstigsten Fall höchstens 6 Starts je Stunde zu – und taktet er trotzdem
   (``valve_dry.cycling``: ab 3 Starts in 1 h mit Läufen unter 10 min), gilt sofort wieder lang,
+* **mittel** ``MID_MIN`` = 15 min (seit 0.84.8), wenn Räume auf Wärme warten, die Abnahme nach dem Modell zwar nicht
+  reicht, der Brenner in der letzten Stunde aber ``LONG_RUN_MIN`` min am Stück fürs Heizen lief – dann nehmen die Räume
+  die Wärme offenbar ab. Ist die Sperre nach einem langen Lauf schon vorbei, startet der Kessel bei kleiner
+  Einschaltdifferenz sofort noch einmal für Sekunden und sperrt erst dann: 25 min ohne Wärme trotz kalter Räume,
 * **lang** = der **Grundwert**: der Wert am Kessel beim Einschalten der Funktion, mindestens ``LONG_MIN`` = 25 min (der
   bisher feste Wert), wenn die Abnahme nicht reicht oder unbekannt ist (Mindestleistung, Hausmodell) oder der Kessel
   taktet – dann sind lange Pausen gewollt; **noch länger** (seit 0.74.2) ``EXTRA_MIN`` = 45 min, wenn die Läufe der
@@ -48,6 +52,8 @@ SHORT_MIN = 10           # Abnahme reicht: kurz (höchstens 6 Starts je Stunde, 
 LONG_MIN = 25            # Grundwert mindestens so viel – der bisher feste Wert
 WAIT_MAX_STARTS_H = 6    # 0.48.2: warten Räume auf Wärme, kurz – außer bei so vielen Starts je Stunde
 WAIT_MIN = 5             # 0.57.1: … und zwar so kurz (der Kessel zählt ab dem Schreiben neu – Fall 26.10.: 10 min Warten)
+MID_MIN = 15             # 0.84.8: Räume warten und der Brenner lief zuletzt lange durch – höchstens 4 Starts je Stunde
+LONG_RUN_MIN = 20        # … so viele Minuten am Stück
 EXTRA_MIN = 45           # 0.74.2: Läufe nur kurz (die Räume nehmen kaum ab) – noch längere Sperre, halb so viele Starts
 SHORT_RUN_MIN = 5        # … unter so vielen Minuten je Lauf im Mittel der letzten Stunde
 RAISE_K, RAISE_S = 0.5, 1800  # 0.74.2: Soll so weit angehoben (heimkommen, hochdrehen) – so lange schnell reagieren
@@ -116,6 +122,9 @@ def want(target, base: int, fast: list | tuple = ()) -> tuple[int | None, str]:
     text = (target.load_text or "").replace("Abnahme: ", "")
     if load_ok and not cyc.get("cycling"):
         return SHORT_MIN, f"Abnahme reicht: {text}"
+    long = cyc.get("long_min") or 0
+    if waiting and long >= LONG_RUN_MIN and not cyc.get("cycling"):  # gemessen geht vor Modell
+        return MID_MIN, f"{', '.join(waiting)} warten auf Wärme, der Brenner lief {long:.0f} min am Stück – mittlere Sperre"
     run = cyc.get("run_min")
     if (cyc.get("starts_h") or 0) >= 1 and run is not None and run < SHORT_RUN_MIN and not getattr(target, "stalled", None):
         mins = f"{run:.1f}".replace(".", ",")

@@ -48,30 +48,40 @@ def cycling_stats(events: list[tuple[int, int]], day_start: int, day_end: int) -
 
 
 RUN_MAX_MIN = 180           # längere „Läufe“ sind Aufzeichnungslücken
+RUN_NOW_MIN = 720           # … beim Lauf von jetzt erst ab hier
 
 
-def heat_runs(store, since: int, until: int | None = None) -> tuple[float | None, int]:
-    """Mittlere Laufzeit je Heizstart aus den Brenner-Ereignissen (ohne Warmwasserladungen).
-
-    Für Kessel ohne Heizlaufzeit-Zähler. Ein Lauf zählt als Warmwasser, wenn währenddessen
-    ein Messwert „Warmwasser lädt“ zeigt. Gezählt werden Läufe, die im Zeitraum enden.
-    """
-    until = until or 2**62
+def _heat_minutes(store, since: int, until: int, running: bool = False) -> list[float]:
+    """Minuten je Brennerlauf ohne Warmwasserladungen, für Läufe, die im Zeitraum enden. Als Warmwasser zählt ein Lauf,
+    wenn währenddessen ein Messwert „lädt“ zeigt. ``running``: auch der Lauf, der bei ``until`` noch andauert, und
+    Läufe bis ``RUN_NOW_MIN`` (ein kaltes Haus heizt stundenlang durch)."""
+    longest = RUN_NOW_MIN if running else RUN_MAX_MIN
     events = store.query("SELECT ts, state FROM burner_events WHERE ts >= ? AND ts < ? ORDER BY ts",
-                         (since - RUN_MAX_MIN * 60, until))
+                         (since - longest * 60, until))
     dhw_ts = [r["ts"] for r in store.query("SELECT ts FROM samples WHERE ts >= ? AND ts < ? AND dhw = 1",
-                                           (since - RUN_MAX_MIN * 60, until + 60))]
+                                           (since - longest * 60, until + 60))]
     runs, start = [], None
-    for e in events:
+    for e in [*events, {"ts": until, "state": 0}] if running else events:
         if e["state"] == 1 and start is None:
             start = e["ts"]
         elif e["state"] == 0 and start is not None:
             minutes = (e["ts"] - start) / 60
-            if (e["ts"] >= since and 0.2 <= minutes <= RUN_MAX_MIN
+            if (e["ts"] >= since and 0.2 <= minutes <= longest
                     and not any(start - 60 <= t <= e["ts"] + 60 for t in dhw_ts)):
                 runs.append(minutes)
             start = None
+    return runs
+
+
+def heat_runs(store, since: int, until: int | None = None) -> tuple[float | None, int]:
+    """Mittlere Laufzeit je Heizstart und Zahl der Läufe im Zeitraum – für Kessel ohne Heizlaufzeit-Zähler."""
+    runs = _heat_minutes(store, since, until or 2**62)
     return (sum(runs) / len(runs) if runs else None), len(runs)
+
+
+def longest_run(store, ts: int) -> float | None:
+    """Längster Brennerlauf fürs Heizen in der letzten Stunde (min), auch der von jetzt (0.84.8)."""
+    return max(_heat_minutes(store, ts - 3600, ts, running=True), default=None)
 
 
 @dataclass

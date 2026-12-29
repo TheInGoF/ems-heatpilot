@@ -1435,6 +1435,11 @@ HeatPilot sie im selben 30-s-Schritt wie das Vorlauf-Soll mit:
   (dieselbe Abnahme-Rechnung wie für den Mindest-Vorlauf) und der Kessel nicht taktet – der Brenner kann dann auf
   kleinster Stufe durchlaufen, und geht er doch aus, wartet ein neuer Start nicht 25 min. 10 min lassen auch im
   ungünstigsten Fall höchstens 6 Starts je Stunde zu,
+- **mittel, 15 min** (seit 0.84.8), wenn Räume auf Wärme warten und der Brenner in der letzten Stunde mindestens 20 min
+  am Stück fürs Heizen lief – auch wenn die Abnahme-Rechnung sagt, dass die Wärme nicht abgenommen wird. Nach einem langen
+  Lauf ist die Sperre nämlich schon vorbei: Der Kessel startet bei kleiner Einschaltdifferenz sofort noch einmal für
+  wenige Sekunden, und erst dann beginnt die Sperre. Mit 25 min blieben die Räume so lange ohne Wärme. Taktet der
+  Kessel, gilt wieder lang,
 - **lang = der Grundwert**: der Wert am Kessel beim Einschalten, **mindestens 25 min** (höchstens 60 min), wenn die
   Abnahme nicht reicht oder unbekannt ist (Mindestleistung, Hausmodell) oder der Kessel taktet (ab 3 Starts in 1 h mit
   Läufen unter 10 min),
