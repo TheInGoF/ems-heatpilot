@@ -37,8 +37,8 @@ HINT_REGULATOR = ("Der Regler macht sie – er ist am Bus und desinfiziert selbs
                   "HeatPilot löst sie erst aus, wenn kein Regler mehr am Bus ist")
 HINT_EMPTY = "Im leeren Haus ausgesetzt – HeatPilot holt sie nach, sobald jemand da ist"
 HINT_ROOMS = ("Erst die Räume: Die Desinfektion belegt den Kessel 35 bis 50 min, so lange heizt er nicht. Sie folgt, sobald "
-              "das Haus warm ist, spätestens nach 4 h. Früher: Schalter „Desinfizieren“ in Home Assistant einschalten")
-HINT_FLUSH = ("Spülphase nach der nachgeholten Desinfektion – jede Zapfstelle 3 bis 5 min ganz auf heiß laufen lassen, "
+              "das Haus warm ist, spätestens nach 4 h. Früher: Übersicht → Warmwasser → „Jetzt desinfizieren“")
+HINT_FLUSH = ("Spülphase – jede Zapfstelle 3 bis 5 min ganz auf heiß laufen lassen, "
               "Vorsicht: sehr heiß. Fällt der Speicher dabei unter 60 °C, heizt der Kessel einmal nach")
 HINT_DRY = "Beobachten – zum Termin schreibt HeatPilot nur ins Protokoll, dass es die Desinfektion starten würde"
 NOBODY = ("Desinfektionstermin eingetragen, aber niemand löst ihn aus – kein Regler am Bus; mit „Warmwasser-Soll: "
@@ -75,7 +75,8 @@ def _run(ctl) -> dict | None:
         return None
     return {"label": run["label"], "since": _iso(run["ts"]), "goal": rule.need(run), "temp": run.get("temp"),
             "peak": run.get("peak"), "tank": ctl.tank(), "deadline": _iso(run.get("deadline")),
-            "text": f"läuft seit dem Termin {run['label']} – Speicher {_c(ctl.tank())} °C, Ziel {_c(rule.need(run))} °C"}
+            "text": f"läuft seit {'' if run.get('hand') else 'dem Termin '}{run['label']} – Speicher "
+                    f"{_c(ctl.tank())} °C, Ziel {_c(rule.need(run))} °C"}
 
 
 def _last(st: dict) -> dict | None:
@@ -95,12 +96,13 @@ def info(eng, ctl=None, now_ts: float | None = None) -> dict:
                       else de.target(cfg, eng.found, eng.states))
     state = eng.states.get(entity) if entity else None
     nxt = cfg.next_disinfection(local(now_ts))
-    label = rule.label(nxt) if nxt else None
+    st = ctl.state if ctl is not None else {}
+    skip = rule.skips(cfg, st.get("on"), st.get("last"), now_ts) if rule.mode(cfg) == "heatpilot" else None
+    label = (rule.when(nxt) if skip else rule.label(nxt)) if nxt else None
     reg = regulator(eng)
     present, who = reg["present"], _who(cfg, reg)
     text, hint, why_off = _texts(cfg, who, label)
     blocked = rule.blocker(eng, entity) if who == "heatpilot" else None
-    st = ctl.state if ctl is not None else {}
     owed = st.get("owed")
     wait = st.get("waiting") or (owed and {**owed, "why": dhw_away.WAITS})
     paused = who == "heatpilot" and bool(owed or dhw_away.postpones(eng, now_ts))
@@ -117,6 +119,7 @@ def info(eng, ctl=None, now_ts: float | None = None) -> dict:
         "state": who, "text": text, "hint": hint, "reason": why_off, "label": label,
         "next": nxt.isoformat() if nxt else None, "triggers": who == "heatpilot" and blocked is None,
         "blocked": blocked, "regulator": present,
+        "skip": None if skip is None else f"Termin {rule.when(skip)} entfällt – letzte Desinfektion {st['last']['label']}",
         "entity": entity, "entity_source": source,
         "entity_name": ((state or {}).get("attributes") or {}).get("friendly_name") or entity,
         "entity_problem": de.problem(entity, state, eng.found) if entity else None,
@@ -129,7 +132,7 @@ def info(eng, ctl=None, now_ts: float | None = None) -> dict:
             f"Desinfektion {st['last']['label']} {RESULTS.get(st['last'].get('result'), 'nicht gelaufen')} – "
             "ihre Wärme zählt im Warmwasser-Modell nicht") if failed else None,
         "rules": {"reach_k": rule.REACH_K, "extra_min": rule.EXTRA_S // 60, "catchup_h": rule.CATCHUP_S // 3600,
-                  "gap_h": rule.GAP_S // 3600},
+                  "gap_days": rule.GAP_S // 86400},
     }
 
 

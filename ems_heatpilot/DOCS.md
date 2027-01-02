@@ -2677,8 +2677,8 @@ Ist niemand zu Hause und keine Ankunft in Sicht, braucht niemand warmes Wasser:
 - **Räume zuerst** (seit 0.84.7): Die Desinfektion belegt den Kessel 35 bis 50 min, so lange bekommt kein Raum Wärme.
   Fehlt den Räumen im Mittel mehr als 1 °C bis zum Soll, wartet sie, höchstens 4 h – auch der wöchentliche Termin. Nach
   der Rückkehr sagt dir eine Mitteilung Bescheid: bis dahin möglichst nicht duschen oder baden. Willst du sie
-  sofort, schalte „Desinfizieren“ in Home Assistant ein.
-- **Spülphase** (seit 0.83, nur nach einer nachgeholten Desinfektion): Die Desinfektion erhitzt nur den Speicher, die
+  sofort, drücke [„Jetzt desinfizieren“](#jetzt-desinfizieren-seit-085).
+- **Spülphase** (seit 0.83, nach einer nachgeholten Desinfektion und nach „Jetzt desinfizieren“): Die Desinfektion erhitzt nur den Speicher, die
   Leitungen werden erst beim Zapfen heiß. Ist der Speicher heiß und jemand da, kommt die Mitteilung „jetzt die
   Leitungen spülen“: jede Zapfstelle 3 bis 5 min ganz auf heiß. In den nächsten **3 Stunden** heizt der Kessel **einmal**
   sofort wieder auf 70 °C, wenn der Speicher durchs Zapfen (auch ein Bad) unter 60 °C fällt – aber nicht, solange das
@@ -2691,6 +2691,25 @@ Ist niemand zu Hause und keine Ankunft in Sicht, braucht niemand warmes Wasser:
 
 Fällt HeatPilot aus, während das Haus leer ist, bleibt das tiefe Soll am Kessel stehen. Dann stellst du das
 Warmwasser-Soll von Hand wieder hoch.
+
+### Jetzt desinfizieren (seit 0.85)
+
+**Übersicht → Warmwasser → „Jetzt desinfizieren“** startet die Desinfektion sofort, zum Beispiel wenn zum Termin niemand
+da ist, der danach spülen kann.
+
+1. Drücken und bestätigen. Der Kessel heizt den Speicher auf die Desinfektionstemperatur. Das dauert 35 bis 50 min, so
+   lange bekommen die Räume **keine Wärme** – auch ein kaltes Haus wartet, anders als beim Termin. Abbrechen geht nicht,
+   der Kessel beendet sie selbst.
+2. **Jetzt nicht duschen oder baden:** Das Wasser wird bis etwa 76 °C heiß. Eine Mitteilung sagt das auch den anderen.
+3. Ist der Speicher heiß, kommt die Mitteilung „jetzt die Leitungen spülen“, und die **Spülphase** (3 h) beginnt: jede
+   Zapfstelle 3 bis 5 min ganz auf heiß.
+4. **Der nächste Termin entfällt**, wenn er höchstens 3 Tage später liegt und die Desinfektion gelungen ist. Die Kachel
+   „Nächste Desinfektion“ zeigt dann den Termin danach. Länger als 10 Tage liegt so nie zwischen zwei Desinfektionen.
+   Gelingt sie nicht, bleibt der Termin.
+
+Der Knopf braucht dasselbe wie der Termin (siehe unten): ein eingestellter Termin, Warmwasser-Soll „HeatPilot setzt“,
+kein Regler am Bus. Sonst ist er grau und nennt den Grund. Abfrage: `GET api/disinfect`, starten:
+`POST api/disinfect/start`.
 
 ### Desinfektion (Legionellen)
 
@@ -2739,8 +2758,8 @@ Woche der Zeitumstellung – „So 13:00“ bleibt 13:00):
 Lief HeatPilot zum Termin nicht (Add-on gestoppt) oder war das Auslösen gesperrt, holt es den Termin **innerhalb von
 12 h** nach; danach meldet es „Desinfektion So 13:00 verpasst – … ; nächster Termin …“, und es gilt der nächste Termin.
 Ein eben eingetragener oder geänderter Termin, der schon vorbei ist, wird nicht ausgelöst. Höchstens eine Desinfektion
-je 24 h: Wird der Termin während oder kurz nach einem Ablauf auf später am selben Tag gelegt, gilt er erst in der
-nächsten Woche (Protokoll „übersprungen“) – außer der Ablauf schlug fehl. Solange der Ablauf läuft (vom Einschalten
+in 3 Tagen (bis 0.84 in 24 h): Liegt der Termin kurz nach einer gelungenen – mit dem Knopf gestartet, nachgeholt oder zum
+verlegten Termin –, entfällt er (Protokoll „übersprungen“), und es gilt der in der nächsten Woche. Solange der Ablauf läuft (vom Einschalten
 bis zum Ergebnis) und solange der Kessel selbst „desinfiziert“ meldet, schreibt Weg W das Speicher-Soll nicht und Weg B
 lässt das Vorlauf-Soll in Ruhe (wie bei einer Sonderladung). Wird das
 Warmwasser-Soll mitten im Ablauf umgestellt, bricht er ab – der Kessel beendet die Desinfektion selbst.
@@ -2750,7 +2769,8 @@ Warmwasser-Soll mitten im Ablauf umgestellt, bricht er ab – der Kessel beendet
 Entitäten“), was gerade läuft, wartet oder sperrt, und die letzte Desinfektion mit Ergebnis („zuletzt So., 13.10.,
 13:00: gelungen – 68 °C erreicht“). Dieselbe Zeile steht im Block „Warmwasser über HeatPilot“ von „Bereit für die
 Steuerung?“, die Schritte im Protokoll (Live → Diagnose) (Desinfektion: eingeschaltet, gelungen bzw. nicht gelaufen,
-abgebrochen, verpasst, übersprungen). Geschaltet wird nie aus der Oberfläche – nur zum Termin. Abfrage: `GET api/dhw` →
+abgebrochen, verpasst, übersprungen). Sofort starten lässt sie sich mit
+dem Knopf in Übersicht → Warmwasser (siehe oben). Abfrage: `GET api/dhw` →
 `disinfect` (mit Protokoll).
 
 Eingeplant wird der Termin, wenn HeatPilot ihn auslöst (seit 0.42, siehe oben; ein gescheiterter oder verpasster

@@ -536,7 +536,7 @@ def preview(eng, now_ts: float | None = None, written: dict | None = None) -> di
     writes = sorted(({"ts": int(t.timestamp()), "t": t.isoformat(), "what": kind, "value": v, "from": prev}
                      for kind, items in raw.items() for t, v, prev in items), key=lambda w: (w["ts"], w["what"]))
     cfg = eng.cfg
-    dis = [] if cfg.disinfect_triggered is None else cfg.disinfections(local(run.h0), local(run.end_ts - 1))
+    dis = [] if cfg.disinfect_triggered is None else cfg.kept_disinfections(local(run.h0), local(run.end_ts - 1))
     dis_info = {"temp": eng.disinfect_temp()[0], "counts": dhw_disinfect.plan_counts(eng.dhw, cfg, run.now)}
     return {
         "now": run.now.isoformat(), "step_min": STEP_MIN, "dry_run": not boiler["writes"],

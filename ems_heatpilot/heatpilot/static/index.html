@@ -1074,6 +1074,8 @@ ul.rules li { margin: 3px 0; }
   <div id="ov-warmwasser" hidden>
   <div class="ov-kpis" id="dhw-tiles"></div>
   <p class="muted" id="dhw-hyst-note" style="margin:0 0 8px" hidden></p>
+  <!-- 0.85: „Jetzt desinfizieren“ (static/desinfektion.js) -->
+  <div class="card" id="dhw-dis"><h2>Desinfektion</h2><p class="muted">Lade …</p></div>
   <!-- 0.46.1: was HeatPilot die nächsten 12 h plant (aus api/preview, drawNext) -->
   <div class="card nx-card" id="nx-dhw">
     <h2>Nächste 12 Stunden</h2>
@@ -1187,6 +1189,7 @@ ul.rules li { margin: 3px 0; }
 <div id="tip"></div>
 <script src="wartung.js"></script>
 <script src="geraetewahl.js"></script>
+<script src="desinfektion.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const fmt = (v, d = 1) => v === null || v === undefined || Number.isNaN(v) ? "–" : Number(v).toLocaleString("de-DE", { maximumFractionDigits: d, minimumFractionDigits: 0 });
@@ -2532,7 +2535,7 @@ function disinfectTile(p) {
     `<div class="value">${esc(value)}</div><div class="muted">${note.filter(Boolean).join(" · ")}</div></div>`;
   const temp = p.temp === null || p.temp === undefined ? "" : `${fmt(p.temp, 0)} °C ${esc(p.temp_source || "")}`;
   if (p.configured && p.next_text) {
-    const [v, how] = splitWhen(p.next_text), hint = String(p.hint || DIS_NOT_YET).split(" – ")[0];
+    const [v, how] = splitWhen(p.next_text), skip = (p.trigger || {}).skip, hint = skip || String(p.hint || DIS_NOT_YET).split(" – ")[0];
     return box("Nächste Desinfektion", v, [esc(how), temp, p.counts === false && p.counts_text ? esc(p.counts_text) : esc(hint)]);
   }
   if (p.last_special_text) {
@@ -4272,6 +4275,7 @@ function drawOverview() {
   if (OV_PAGE === "warmwasser" || OV_PAGE === "kessel") drawNext();  // volle Breite der sichtbaren Karte
   if (OV_PAGE === "raeume" && OV_VALVE) ovValve(OV_VALVE, false);
   if (OV_PAGE === "wartung") loadWartung().catch(() => {});
+  if (OV_PAGE === "warmwasser") loadDisinfect();
   if (OV_PAGE === "anwesenheit") { loadPresence().catch(() => {}); loadHabits().catch(() => {}); }
 }
 // 0.67: Gelernte Gewohnheiten je Wochentag und Stunde – schlafend (Nachtzeiten), abwesend (Personen), sonst wach
@@ -5028,7 +5032,7 @@ function boilerHtml(b, open) {
 // Desinfektion (0.36.3) in Einstellungen → Kessel (GET api/settings → disinfect): Tag („aus“ = kein Termin),
 // Uhrzeit, Temperatur laut Kessel (sonst die Einstellung), Zustand, seit 0.42 die Zeile „Auslösen“ (disinfect.trigger)
 // und Vorschlag mit Begründung. „Vorschlag übernehmen“ trägt nur Tag und Uhrzeit ein – gespeichert wird mit „Speichern“.
-// Geschaltet wird nie aus der Oberfläche, nur im Backend zum Termin.
+// Sofort starten: Übersicht → Warmwasser (desinfektion.js).
 const DAY_NAMES = { Mo: "Montag", Di: "Dienstag", Mi: "Mittwoch", Do: "Donnerstag", Fr: "Freitag", Sa: "Samstag", So: "Sonntag" };
 const CHARGE_FROM = { gelernt: "gelernte Ladegeschwindigkeit", Leistung: "aus der Kesselleistung", "geschätzt": "geschätzt" };
 const DIS_BOILER = "laut Kessel";  // dhw_disinfect.SOURCE_BOILER
@@ -5706,8 +5710,8 @@ function renderRoomRestore() { const b = $("room-restore"); if (b) b.innerHTML =
 // Zeile „Auslösen“ in Einstellungen → Kessel (disinfect.trigger aus disinfect_status.info): wer die Desinfektion zum
 // Termin auslöst – „löst HeatPilot aus (So 17:30)“, „macht der Regler“, Trockenlauf oder aus –, der Schalter, was gerade
 // läuft, wartet oder sperrt, und die letzte Desinfektion mit Ergebnis. Dazu die Zeile im Block „Warmwasser über
-// HeatPilot“ (readiness.dhw.disinfect, in dhwReadyHtml) und die Protokollzeilen (DHW_ACTION). Nur Anzeige – die
-// Oberfläche schaltet nichts.
+// HeatPilot“ (readiness.dhw.disinfect, in dhwReadyHtml) und die Protokollzeilen (DHW_ACTION). Nur Anzeige – der Knopf
+// „Jetzt desinfizieren“ steht in Übersicht → Warmwasser (desinfektion.js).
 const DIS_RESULT_CSS = { gelungen: "msg-ok", fehlgeschlagen: "msg-err", verpasst: "msg-err", abgebrochen: "msg-warn" };
 const disWhen = (iso) => iso ? new Date(iso).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
 // gelb: gesperrt, letzte nicht gelaufen bzw. verpasst, oder Termin ohne jemanden, der ihn auslöst (kein Regler am Bus)
@@ -5734,9 +5738,10 @@ function disinfectTriggerHtml(t) {
   const sw = t.entity ? `Schalter <code class="eid" title="${esc(t.entity)}">${esc(t.entity)}</code> <span class="muted">(${esc(t.entity_source === "eingestellt" ? "gewählt" : "automatisch erkannt")}${t.switch ? ", jetzt " + esc(t.switch === "on" ? "an" : t.switch === "off" ? "aus" : t.switch) : ""})</span>`
     : '<span class="muted">kein Schalter „Desinfizieren“ gefunden</span>';
   const prob = t.entity_problem ? ` <span class="msg-err">${esc(t.entity_problem)}</span>` : "";
-  const parts = [disNow(t), disLast(t.last, t.detected)].filter(Boolean);
+  const parts = [disNow(t), esc(t.skip || ""), disLast(t.last, t.detected)].filter(Boolean);
   return `<div class="dis-trig" id="dis-trigger"><div class="ready-head">${readyDot(disDot(t))}<span><b>Auslösen:</b> <span id="dis-trigger-text">${esc(String(t.text || "").replace(/^Desinfektion: /, ""))}</span>${why}</span></div>` +
-    `<p class="muted" id="dis-trigger-switch">${sw}${prob} – <a href="#" onclick="emGo('warmwasser');return false">ändern</a></p>` +
+    `<p class="muted" id="dis-trigger-switch">${sw}${prob} – <a href="#" onclick="emGo('warmwasser');return false">ändern</a>` +
+    (t.state === "heatpilot" ? ` · <a href="#" onclick="openDisinfect();return false">Jetzt desinfizieren</a></p>` : "</p>") +
     (parts.length ? `<p class="muted" id="dis-trigger-state">${parts.join(" · ")}</p>` : "") + "</div>";
 }
 

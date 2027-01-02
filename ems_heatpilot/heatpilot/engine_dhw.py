@@ -376,7 +376,7 @@ class DhwMixin:
             "configured": nxt is not None, "day": self.cfg.dhw_disinfect_day or None,
             "time": self.cfg.dhw_disinfect_time.strftime("%H:%M"),
             "next": None if nxt is None else nxt.isoformat(),
-            "next_text": None if nxt is None else f"{WEEKDAYS[nxt.weekday()]} {nxt:%H:%M} (eingestellt)",
+            "next_text": None,
             "counts": nxt is not None and dhw_disinfect.plan_counts(self.dhw, self.cfg, now),
             "temp": temp, "temp_source": source, "temp_boiler": num(self._boiler("dhw_disinfect_temp")),
             "temp_note": dhw_disinfect.temp_note(self._boiler("dhw_disinfect_temp")),
@@ -386,7 +386,8 @@ class DhwMixin:
             "special_charges": self.dhw.special_charges, "regler": self.disinfect_schedule(),
         }
         trig = trigger_info(self, now_ts=now.timestamp())
-        out.update(trigger=trig, triggers=trig["triggers"], hint=trig["hint"])
+        out.update(trigger=trig, triggers=trig["triggers"], hint=trig["hint"],
+                   next_text=f"{trig['label']} (eingestellt)" if trig["label"] else None)
         if out["configured"] and not out["counts"]:  # 0.42: ein gescheiterter Termin zählt eine Weile nicht
             out["counts_text"] = trig.get("uncounted") or dhw_disinfect.counts_text(self.dhw, self.cfg, now)
         if suggest:

@@ -164,7 +164,7 @@ def planned_for(model: DhwModel, cfg, now: datetime, hours: float, ready_h: floa
     if not _planned(cfg) or not plan_counts(model, cfg, now):
         return []
     ready = timedelta(hours=ready_hours(model, cfg) if ready_h is None else ready_h)
-    starts = cfg.disinfections(now - ready - timedelta(hours=SPECIAL_COVER_H + 1), now + timedelta(hours=hours + 1))
+    starts = cfg.kept_disinfections(now - ready - timedelta(hours=SPECIAL_COVER_H + 1), now + timedelta(hours=hours + 1))
     return [p + ready for p in starts]
 
 
@@ -190,7 +190,7 @@ def shadow_mirror(model: DhwModel, cfg, prev: datetime, now: datetime, temp: flo
     if not _planned(cfg):
         return None
     ready = timedelta(hours=ready_hours(model, cfg) if ready_h is None else ready_h)
-    hits = [p for p in cfg.disinfections(prev - ready, now - ready) if p > prev - ready]
+    hits = [p for p in cfg.kept_disinfections(prev - ready, now - ready) if p > prev - ready]
     return temp if hits and plan_counts(model, cfg, now) else None
 
 

@@ -310,6 +310,7 @@ class Config:
     # HeatPilot löst den Termin aus – dann zählt er im Warmwasser-Modell (setzt disinfect_control)
     disinfect_entity: str | None = None
     disinfect_triggered: bool | None = field(default=False, repr=False, compare=False)
+    disinfect_skip: float | None = field(default=None, repr=False, compare=False)  # 0.85: dieser Termin (ts) entfällt
     # Weg B (0.41): Kessel über HeatPilot – aus (Standard), trocken oder heatpilot (boiler_control.py); Entität des
     # Vorlauf-Solls (number) und des Heizbetriebs (switch), leer = erkannt; Rückfall-Vorlauf beim Zurückschalten
     boiler_control: str = "aus"
@@ -377,7 +378,7 @@ class Config:
     def from_raw(cls, raw: dict) -> "Config":
         cfg = cls()
         for key, value in raw.items():
-            if key in ("night_plan_learned", "disinfect_triggered"):
+            if key in ("night_plan_learned", "disinfect_triggered", "disinfect_skip"):
                 continue  # Laufzeitfelder, kommen nie aus einer Datei
             if key in ("night_start", "night_end", "vacation_arrival_time"):
                 value = _parse_time(value)
@@ -550,9 +551,13 @@ class Config:
             day += timedelta(days=7)
         return out
 
+    def kept_disinfections(self, start: datetime, end: datetime) -> list[datetime]:
+        """``disinfections`` ohne den Termin, der entfällt (``disinfect_rule.skips``)."""
+        return [t for t in self.disinfections(start, end) if t.timestamp() != self.disinfect_skip]
+
     def next_disinfection(self, now: datetime) -> datetime | None:
         """Nächster geplanter Beginn ab ``now`` (genau jetzt zählt mit), None ohne Termin."""
-        hits = self.disinfections(now, now + timedelta(days=8))
+        hits = self.kept_disinfections(now, now + timedelta(days=15))
         return hits[0] if hits else None
 
 

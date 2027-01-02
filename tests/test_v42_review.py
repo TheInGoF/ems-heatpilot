@@ -133,7 +133,7 @@ def test_termin_changed_during_run_does_not_fire_again(tmp_path):
     assert switches(ha).count(("turn_on", SW)) == 1
     log = [r for r in eng.store.control_log(20) if r["action"] == ACT_SKIP]
     assert len(log) == 1 and log[0]["reason"] == ("Termin So 18:00 übersprungen – die Desinfektion So 17:30 lief vor "
-                                                  "weniger als 24 h")
+                                                  "weniger als 3 Tagen")
     assert dc.state["last"]["result"] == "gelungen" and notes(ha) == []
     step(eng, dc, ts_of(SUN + timedelta(weeks=1, minutes=30)))  # nächste Woche: So 18:00 gilt
     assert switches(ha).count(("turn_on", SW)) == 2

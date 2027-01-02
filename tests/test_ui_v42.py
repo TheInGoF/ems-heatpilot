@@ -165,7 +165,7 @@ def test_trigger_row_running_success_failure(tmp_path):
         out[kind] = (x, js_run(tmp_path, f"out(disinfectTriggerHtml({json.dumps(x)}));"))
     x, h = out["bereit"]
     assert plain(h) == (f"Auslösen: löst HeatPilot aus (So 17:30) Schalter {SW} (automatisch erkannt, jetzt aus) – "
-                        "ändern")  # 0.43: die Entität steht auf derselben Unterseite (Warmwasser)
+                        "ändern · Jetzt desinfizieren")  # 0.43: die Entität steht auf derselben Unterseite (Warmwasser)
     assert '<span class="dot dot-ok"></span>' in h and "emGo('warmwasser')" in h
     x, h = out["läuft"]
     since = re.search(r"seit (\d\d:\d\d)", plain(h)).group(1)

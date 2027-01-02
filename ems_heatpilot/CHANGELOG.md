@@ -2,6 +2,10 @@
 
 Kurzfassung der letzten Versionen. Ausführlich: CHANGELOG.md im Repository.
 
+## 0.85.0
+- **Neu – „Jetzt desinfizieren“** (Übersicht → Warmwasser): startet die Desinfektion sofort, zum Beispiel wenn zum Termin niemand zu Hause ist. Danach hast du 3 Stunden zum Spülen der Leitungen, wie nach einer Rückkehr. Vorsicht: Das Wasser wird bis etwa 76 °C heiß, und die Räume bekommen 35 bis 50 Minuten keine Wärme.
+- **Der Termin danach entfällt**, wenn er höchstens 3 Tage später liegt und die Desinfektion gelungen ist. Das gilt auch nach einer nachgeholten. Die Kachel „Nächste Desinfektion“ zeigt dann gleich den Termin danach.
+
 ## 0.84.8
 - **Behoben – zu lange Pausen trotz kalter Räume:** Lief der Brenner lange durch, sperrte HeatPilot den nächsten Start trotzdem für 25 Minuten, weil die Räume die Wärme angeblich nicht abnehmen. Jetzt zählt, wie lange der Brenner wirklich lief: Warten Räume auf Wärme, sind es 15 Minuten. Taktet der Kessel, bleibt es bei 25.
 

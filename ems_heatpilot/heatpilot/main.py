@@ -256,6 +256,7 @@ class App(JobsMixin):
         eng.boiler_health = BoilerHealth(eng, eng.notifier)  # 0.76: Kesselstatus, Fehler, Anlagendruck
         # Den Desinfektionstermin auch vor dem ersten 30-s-Schritt berücksichtigen.
         cfg.disinfect_triggered = eng.disinfect_control.triggered(time.time())
+        cfg.disinfect_skip = eng.disinfect_control.skips(time.time())
         if old is not None:
             eng.watchdog, eng.heartbeat_ts = old.watchdog, old.heartbeat_ts
         if old is not None and old.control_loop is not None:

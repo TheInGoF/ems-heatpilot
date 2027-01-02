@@ -15,8 +15,9 @@ Termine (Ortszeit, auch über die Zeitumstellung – ``Config.disinfections``):
 * Termine vor ``armed`` zählen nicht (Termin oder Schalter eben geändert, erster Start mit 0.42) – sonst löste HeatPilot
   gleich nach dem Eintragen einen vergangenen Termin aus.
 * ``key`` – Kennung eines Termins (Beginn als ISO-Zeit): ein Termin wird höchstens einmal ausgelöst.
-* ``too_soon`` – höchstens eine Desinfektion je ``GAP_S`` (24 h): Wird der Termin während oder kurz nach einem Ablauf
-  auf später am selben Tag gelegt, gilt der neue Termin erst in der nächsten Woche (außer der Ablauf schlug fehl).
+* ``too_soon`` – höchstens eine Desinfektion je ``GAP_S`` (3 Tage, bis 0.84 24 h): Ein Termin so kurz nach einer
+  gelungenen entfällt – ob sie mit dem Knopf (``disinfect_now``), nachgeholt oder zum verlegten Termin lief. Der nächste
+  Termin kommt so spätestens 10 Tage nach ihr. ``skips`` sagt es schon vorher (Anzeige, Vorschau, Warmwasser-Modell).
 
 Ablauf (``disinfect_control``): einschalten – der Schalter ist ein Taster, den der Kessel am Ende selbst zurücksetzt
 (seit 0.74.1 prüft HeatPilot ihn nicht und schaltet ihn nie aus); beobachten, bis der Speicher die
@@ -37,7 +38,7 @@ from .values import local
 REACH_K = 3.0             # Erfolg: Speicher mindestens Desinfektionstemperatur − so viel
 EXTRA_S = 3600            # spätestens Ladedauer laut Modell + so lange, sonst Fehlschlag
 CATCHUP_S = 12 * 3600     # verpasster Termin (HeatPilot aus, gesperrt): so lange nach dem Beginn nachholen
-GAP_S = 24 * 3600         # höchstens eine Desinfektion in so langer Zeit (Termin während eines Ablaufs verlegt)
+GAP_S = 3 * 86400         # höchstens eine Desinfektion in so langer Zeit – ein Termin so kurz danach entfällt
 KEEP = 8                  # so viele erledigte Termine merken
 LOOKBACK_DAYS = 8         # verpasste Termine so weit zurück suchen (einer je Woche)
 
@@ -59,6 +60,11 @@ def writes(cfg) -> bool:
 def label(dt: datetime) -> str:
     """„So 17:30“ – der Termin, wie er eingestellt ist (Wanduhr)."""
     return f"{WEEKDAYS[dt.weekday()]} {dt:%H:%M}"
+
+
+def when(dt: datetime) -> str:
+    """„So 26.10. 17:30“ – wenn der Tag allein nicht eindeutig ist."""
+    return f"{WEEKDAYS[dt.weekday()]} {dt.day}.{dt.month}. {dt:%H:%M}"
 
 
 def key(dt: datetime) -> str:
@@ -91,11 +97,19 @@ def missed(cfg, now_ts: float, armed_ts: float, done: list[str]) -> datetime | N
 
 def too_soon(start: datetime, on: dict | None, last: dict | None) -> bool:
     """Liegt der Termin ``start`` weniger als ``GAP_S`` neben dem letzten Einschalten (``on``: {ts, due})? Dann lief die
-    Desinfektion eben schon (Termin während bzw. kurz nach dem Ablauf verlegt). Schlug dieser Ablauf fehl (``last``
-    zum selben Termin mit ok False), gilt der neue Termin – das ist dann ein neuer Versuch."""
+    Desinfektion eben schon. Gelang sie nicht (``last`` zum selben Ablauf ohne ok: fehlgeschlagen oder abgebrochen),
+    gilt der Termin – das ist dann ein neuer Versuch."""
     if not on or on.get("ts") is None or abs(start.timestamp() - float(on["ts"])) >= GAP_S:
         return False
-    return not (last and last.get("due") == on.get("due") and last.get("ok") is False)
+    return not (last and last.get("due") == on.get("due") and last.get("ok") is not True)
+
+
+def skips(cfg, on: dict | None, last: dict | None, now_ts: float) -> datetime | None:
+    """Nächster Termin, wenn er entfällt: Die letzte Desinfektion gelang und ist dann keine ``GAP_S`` her."""
+    if not on or not last or last.get("due") != on.get("due") or not last.get("ok"):
+        return None
+    hits = cfg.disinfections(local(now_ts), local(now_ts) + timedelta(days=LOOKBACK_DAYS))
+    return hits[0] if hits and too_soon(hits[0], on, last) else None
 
 
 def failed_recently(last: dict | None, now_ts: float, ready_h: float) -> bool:

@@ -1,9 +1,10 @@
-"""Spülphase nach der nachgeholten Desinfektion (seit 0.83): heißes Wasser auch in Leitungen und Zapfstellen.
+"""Spülphase nach der nachgeholten Desinfektion (seit 0.83) und der mit dem Knopf (seit 0.85): heißes Wasser auch in
+Leitungen und Zapfstellen.
 
 Die Desinfektion erhitzt nur den Speicher. War das Haus lange leer, stand auch in den Leitungen Wasser – sie werden erst
 heiß, wenn jemand zapft. Eine große Zapfung leert den Speicher in wenigen Minuten (06.12.2026: 74 → 26 °C in 6 min), und
-der Kessel lädt danach nur bis zum Komfortwert. Deshalb nach einer **nachgeholten** Desinfektion (``dhw_away``), nicht nach
-der wöchentlichen:
+der Kessel lädt danach nur bis zum Komfortwert. Deshalb nach einer **nachgeholten** Desinfektion (``dhw_away``) und
+nach der mit dem Knopf (``disinfect_now``), nicht nach der wöchentlichen:
 
 1. ``begin``: Der Speicher ist heiß – vormerken.
 2. ``step``: Ist jemand da und wach, beginnt die Spülphase (``WINDOW_S``) mit einer Mitteilung. Ist in ``WAIT_S``
@@ -43,8 +44,8 @@ def peak(temp: float) -> str:
 
 
 def begin(ctl, ts: int, run: dict) -> None:
-    """Desinfektion gelungen: War es eine nachgeholte, die Spülphase vormerken."""
-    if run.get("late"):
+    """Desinfektion gelungen: War es eine nachgeholte oder die mit dem Knopf, die Spülphase vormerken."""
+    if run.get("late") or run.get("hand"):
         ctl.state["flush"] = {"ready": ts}
 
 
